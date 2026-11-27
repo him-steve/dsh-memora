@@ -272,6 +272,9 @@ const appendTool = defineTool({
     if (!root) return fail(NO_ROOT)
     const r = mem.append({ root, text: args.text, layer: args.layer || 'buffer' })
     const where = r.layer === 'buffer' ? `缓冲（现 ${r.lines} 条）` : r.target
+    const long = String(args.text || '').length > 4000
+      ? '\n⚠ 这条 ' + String(args.text).length + ' 字，比一般的记忆条目长得多。缓冲里的每一条都会进做梦时的上下文，太长会挤掉别的条目——建议拆成几条，或只留结论。'
+      : ''
     // 缓冲一变，AGENTS.md 里的「该做梦了」可能刚从无到有；写进去，下一轮模型就看见了。
     try {
       mem.build({ root })
@@ -282,7 +285,7 @@ const appendTool = defineTool({
       : d.hint
         ? '\n💭 ' + d.hintReasons.join('；') + ' —— 顺嘴问一句要不要整理，只问一次。'
         : ''
-    return `已记入 ${where}。${hint}`
+    return `已记入 ${where}。${long}${hint}`
   },
 })
 
@@ -643,12 +646,27 @@ const importTool = defineTool({
       type: 'string',
       description: '想额外指定要读的文件，逗号分隔（相对工作区或绝对路径）。一般不用传，会自动扫常见位置。',
     },
+    from: {
+      type: 'string',
+      description: '直接导入一个记忆包（memory_export 生成的 .md）。给了它就按包里的文件原样写回 memory/，不再扫工作区。',
+    },
     maxFiles: { type: 'number', description: '最多读几个文件，默认 20。' },
     root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
   },
   async execute(args, exec) {
     const root = resolveRoot(args, exec)
     if (!root) return fail(NO_ROOT)
+
+    if (args.from) {
+      const r = mem.importPack({ root, from: String(args.from) })
+      return [
+        `已从记忆包导入 ${r.imported} 个文件：`,
+        ...r.files.map((f) => '  ' + f),
+        r.backup ? `导入前的记忆已快照：${r.backup}` : '',
+        '',
+        '接下来跑一次 memory_build，把 L1 同步进 AGENTS.md。',
+      ].filter(Boolean).join(String.fromCharCode(10))
+    }
 
     const extraPaths = String(args.paths || '')
       .split(',')
@@ -699,11 +717,25 @@ const restoreTool = defineTool({
       type: 'string',
       description: '要恢复的历史版本，如 applied/L1-2026-11-27-1547-d00f51446a3d.md。给了它就忽略 mode。',
     },
+    snapshot: {
+      type: 'string',
+      description: '整份快照的目录名或绝对路径，如 2026-11-27T12-00-00-000Z。给了它就把 L0/L1/L2/L3、脚本等全部恢复回来（恢复前会再存一份）。',
+    },
     root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
   },
   async execute(args, exec) {
     const root = resolveRoot(args, exec)
     if (!root) return fail(NO_ROOT)
+    if (args.snapshot) {
+      const r = mem.restoreSnapshot({ root, from: String(args.snapshot) })
+      return [
+        `已从快照恢复 ${r.restored} 个文件：`,
+        ...r.files.map((f) => '  ' + f),
+        r.backup ? `恢复前的状态已快照：${r.backup}` : '',
+        '',
+        '接下来跑一次 memory_build，让 AGENTS.md 跟 L1 对齐。',
+      ].filter(Boolean).join(String.fromCharCode(10))
+    }
     const r = mem.restore({
       root,
       mode: args.mode === 'reset' ? 'reset' : 'repair',

@@ -37,14 +37,14 @@
 
 ## 同义词钩子（`recall_map.json`）
 
-你说的词和你记下来的词常常不是一个：问「pve 那台机器还有多少内存」，L2 里写的是「192.0.2.10 跑着虚拟机」。只按字面搜，一条都命不中。
+你说的词和你记下来的词常常不是一个：问「pve 那台机器还有多少内存」，L2 里写的是「192.168.1.10 跑着虚拟机」。只按字面搜，一条都命不中。
 
 `memory/recall_map.json` 是手写的同义词表，一组词互为别名，命中任意一个就把整组一起搜：
 
 ```json
 {
   "_说明": "一组里的词互为别名，命中任意一个就把整组拿去搜 L2 / L3",
-  "pve": ["PVE", "proxmox", "宿主机", "192.0.2.10"],
+  "pve": ["PVE", "proxmox", "宿主机", "192.168.1.10"],
   "nas": ["NAS", "群晖", "synology"]
 }
 ```
@@ -129,6 +129,8 @@ AGENTS.md               一段带版本号的记忆导航
 ```
 
 如果你机器上已经有 `AGENTS.md`、`CLAUDE.md`、`.cursorrules` 这类旧笔记，`memory_import` 能读进来，按分层分拣，不用重新交代一遍。
+
+手上如果是一个 `memora-pack-*.md` 记忆包（面板「打包」或 `memory_export` 生成的），`memory_import({ from: "那份文件" })` 会按包里的 `<!-- file: memory/… -->` 段原样写回，导之前先给现有记忆打快照。
 
 如果是全新记忆，`memory_init` 会顺带给你一段「第一天该问什么」，让 AI 先问清楚称呼、底线、常用设备，再动手写。
 
@@ -252,9 +254,10 @@ AGENTS.md               一段带版本号的记忆导航
 L1 少一节，整套记忆就失能了（模型不知道该去查，或者不知道红线在哪）。所以：
 
 - `memory_status` 检查骨架节在不在，缺了报红
-- 缺骨架节时，`memory_dream_commit` **直接拒绝执行**
+- 缺骨架节时，`memory_triage_commit` **直接拒绝执行**
 - 每次 L1 有改动，自动存一份 `applied/L1-<时间>-<哈希>.md`
 - `memory_restore` 三档恢复：只补缺失的节 / 整份换回模板 / 从某个历史版本恢复
+- 整个 `memory/` 被搞乱了，用 `memory_restore({ snapshot: "2026-11-27T12-00-00" })` 从某份快照整份拷回来（恢复前会先给当前状态再存一份）
 
 这三条是代码层的，改文本绕不过去。
 
@@ -267,6 +270,9 @@ node memory/scripts/mem.mjs status  --root .
 node memory/scripts/mem.mjs init    --root /path/to/workspace
 node memory/scripts/mem.mjs append  --root . "记一条"
 node memory/scripts/mem.mjs recall  --root . "NAS"
+node memory/scripts/mem.mjs build   --root .            # 把 L1 同步进 AGENTS.md
+node memory/scripts/mem.mjs triage  --root .            # 做梦前先看这一桌有什么
+node memory/scripts/mem.mjs archive --root .            # 把新会话导成 L3_RAW 原文
 node memory/scripts/mem.mjs dream   --root .
 node memory/scripts/mem.mjs commit  --root . --digest <dream 给的> --note "结论…"
 ```

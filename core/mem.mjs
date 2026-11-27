@@ -18,6 +18,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 
 // ── 常量 ────────────────────────────────────────────────────────────
@@ -147,6 +148,8 @@ export function globalMemDir(cfg = {}) {
 
 export function memDir(root, cfg = {}) {
   const name = typeof cfg?.dir === 'string' && cfg.dir.trim() ? cfg.dir.trim() : 'memory'
+  // cfg.dir 允许绝对路径（DSH 里叫「记忆目录」的那项配置）；相对路径才算工作区下的子目录。
+  if (path.isAbsolute(name)) return path.normalize(name)
   return path.join(requireRoot(root), name)
 }
 
@@ -164,6 +167,15 @@ export function readIfExists(file) {
   }
 }
 
+/**
+ * 判断一份文本是不是「本来就不是 UTF-8」被硬读成 UTF-8 的。
+ * 记事本另存成 ANSI/GBK 的 AGENTS.md、L1 很常见；读进来就是一堆 U+FFFD，
+ * 再写回去等于把用户文件写坏，而模型每轮读的就是这个文件。
+ */
+export function looksMojibake(text) {
+  return typeof text === 'string' && text.indexOf('\uFFFD') >= 0
+}
+
 function exists(file) {
   try {
     fs.statSync(file)
@@ -176,6 +188,13 @@ function exists(file) {
 /** 按行拆分，兼容 CRLF，保留空行 */
 export function splitLines(text) {
   return String(text || '').split(/\r?\n/)
+}
+
+/** 跟着文件已有的行尾走：Windows 上用户手改过的文件是 CRLF，别混着写。 */
+function eolOf(text) {
+  return String(text || '').indexOf(String.fromCharCode(13) + String.fromCharCode(10)) >= 0
+    ? String.fromCharCode(13) + String.fromCharCode(10)
+    : String.fromCharCode(10)
 }
 
 /** 字节数（中文 1 字 3 字节，这是硬事实；token 数算不准所以不用） */
@@ -215,7 +234,7 @@ function templatePath(cfg, name) {
   if (typeof cfg?.templates === 'string' && cfg.templates.trim()) {
     candidates.push(path.join(cfg.templates.trim(), name))
   }
-  candidates.push(path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', 'templates', name))
+  candidates.push(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'templates', name))
   for (const c of candidates) {
     const t = readIfExists(c)
     if (t !== null) return t
@@ -323,9 +342,11 @@ function stripAgentsBlocks(text) {
   let out = String(text || '')
   for (let guard = 0; guard < 20; guard++) {
     const a = out.indexOf(AGENTS_BEGIN)
-    const b = out.indexOf(AGENTS_END)
-    if (a < 0 || b < a) break
-    out = out.slice(0, a) + out.slice(b + AGENTS_END.length)
+    if (a < 0) break
+    const b = out.indexOf(AGENTS_END, a)
+    // 只有 begin 没有 end：文件被截断了（编辑器崩、同步盘断）。从 begin 到结尾都算我们的段，
+    // 否则它会被当成「用户自己的内容」永久留在文件里，每次 build 都追加一段新的。
+    out = b > a ? out.slice(0, a) + out.slice(b + AGENTS_END.length) : out.slice(0, a)
   }
   return out
 }
@@ -537,8 +558,12 @@ export function backup({ root, cfg = {} } = {}) {
   const dir = memDir(root, cfg)
   if (!exists(dir)) throw new MemError('NO_MEM', '还没有 memory 目录，先 memory_init。')
   const iso = new Date().toISOString()
-  const stamp = iso.slice(0, 10) + '-' + iso.slice(11, 19).replace(/:/g, '')
-  const dest = path.join(path.dirname(dir), 'memory_backups', stamp)
+  // 到毫秒 + 撞名再加后缀：同一秒里连打两次快照（比如恢复前自动备份）不能互相覆盖
+  let stamp = iso.slice(0, 10) + '-' + iso.slice(11, 23).replace(/[:.]/g, '')
+  const backupsRoot = path.join(path.dirname(dir), 'memory_backups')
+  let n = 1
+  while (exists(path.join(backupsRoot, stamp))) stamp = iso.slice(0, 10) + '-' + iso.slice(11, 23).replace(/[:.]/g, '') + '-' + n++
+  const dest = path.join(backupsRoot, stamp)
   let files = 0
   let bytes = 0
   const walk = (from, to) => {
@@ -590,11 +615,20 @@ export function exportPack({ root, cfg = {}, withRaw = false } = {}) {
   ]
   const chunks = []
   const list = []
+  const bad = []
   for (const [name, why] of wanted) {
     const text = readIfExists(p(dir, name))
     if (text === null) continue
+    if (looksMojibake(text)) bad.push(name)
     list.push({ path: 'memory/' + name, bytes: byteLen(text), why })
     chunks.push({ path: 'memory/' + name, text })
+  }
+  if (bad.length) {
+    throw new MemError(
+      'BAD_ENCODING',
+      `这些文件不是 UTF-8：${bad.join('、')}。打包会把乱码一起带走，所以停了。` +
+        '用记事本「另存为 → UTF-8」重存一遍再打包。'
+    )
   }
   if (withRaw) {
     let raws = []
@@ -664,6 +698,67 @@ export function exportPack({ root, cfg = {}, withRaw = false } = {}) {
   return { file: sl(dest), bytes: byteLen(body), files: list.length, withRaw: !!withRaw, manifest: list }
 }
 
+/** 从打包文件（memory_export 生成的 .md）把文件写回去。先给现有 memory/ 打一份快照。 */
+export function importPack({ root, cfg = {}, from = '' } = {}) {
+  const LF = String.fromCharCode(10)
+  const dir = memDir(root, cfg)
+  const src = path.isAbsolute(from) ? from : path.join(root, from)
+  const text = readIfExists(src)
+  if (text === null) throw new MemError('NO_PACK', '找不到这个记忆包：' + from)
+  if (looksMojibake(text)) throw new MemError('BAD_ENCODING', '记忆包不是 UTF-8 编码，没法判断内容。')
+
+  const lines = splitLines(text)
+  const chunks = []
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^<!--\s*file:\s*(.+?)\s*-->$/.exec(lines[i].trim())
+    if (!m) continue
+    const rel = m[1].split(String.fromCharCode(92)).join('/')
+    if (!/^memory\//.test(rel) || rel.includes('..')) continue
+    let j = i + 1
+    while (j < lines.length && !/^`{3,}/.test(lines[j])) j++
+    if (j >= lines.length) break
+    const fence = lines[j].match(/^`{3,}/)[0]
+    j++
+    const body = []
+    while (j < lines.length && !lines[j].startsWith(fence)) body.push(lines[j++])
+    chunks.push({ path: rel, text: body.join(LF) })
+    i = j
+  }
+  if (!chunks.length) throw new MemError('EMPTY_PACK', '这个文件里没有可导入的内容（没找到 <!-- file: memory/… --> 段）。')
+
+  const safety = exists(dir) ? backup({ root, cfg }) : null
+  const written = []
+  for (const c of chunks) {
+    const dest = p(root, c.path)
+    fs.mkdirSync(path.dirname(dest), { recursive: true })
+    fs.writeFileSync(dest, c.text.replace(/\s*$/, '') + LF, 'utf8')
+    written.push(c.path)
+  }
+  return { ok: true, imported: written.length, files: written, backup: safety ? safety.dir : null }
+}
+
+/** 从一个整份快照目录（memory_backups/<时间戳>/）把文件恢复回来。恢复前先给当前状态再打一份。 */
+export function restoreSnapshot({ root, cfg = {}, from = '' } = {}) {
+  const dir = memDir(root, cfg)
+  const srcDir = path.isAbsolute(from) ? from : path.join(path.dirname(dir), 'memory_backups', from)
+  if (!exists(srcDir)) throw new MemError('NO_SNAPSHOT', '找不到这个快照：' + from)
+  const safety = exists(dir) ? backup({ root, cfg }) : null
+  const restored = []
+  const walk = (base, rel) => {
+    for (const e of fs.readdirSync(path.join(base, rel), { withFileTypes: true })) {
+      const r2 = rel ? rel + '/' + e.name : e.name
+      if (e.isDirectory()) walk(base, r2)
+      else if (e.name !== 'MANIFEST.md') {
+        fs.mkdirSync(path.dirname(p(dir, r2)), { recursive: true })
+        fs.copyFileSync(path.join(base, r2), p(dir, r2))
+        restored.push('memory/' + r2)
+      }
+    }
+  }
+  walk(srcDir, '')
+  return { ok: true, restored: restored.length, files: restored, backup: safety ? safety.dir : null }
+}
+
 /** 只读自检：一条命令出全部 PASS/FAIL */
 export function doctor({ root, cfg = {} } = {}) {
   const dir = memDir(root, cfg)
@@ -721,27 +816,37 @@ export function writeTickScript({ root, cfg = {} } = {}) {
     }
   })()
   const nodeExe = process.execPath
-  const cmdRun = hasNode
-    ? 'node "' + memScript + '" archive --root "' + sl(r) + '" >> "' + logFile + '" 2>&1'
-    : 'set ELECTRON_RUN_AS_NODE=1&& "' + sl(nodeExe) + '" "' + memScript + '" archive --root "' + sl(r) + '" >> "' + logFile + '" 2>&1'
+  // cmd 是「按系统代码页逐行解析」的：文件里出现 UTF-8 中文，在 GBK 机器上会被拆错字节，
+  // 连引号都可能被吞掉（实测：工作区路径带中文时命令被劈成两半）。
+  // 所以 tick.cmd 里只写纯 ASCII：路径一律用 %~dp0 / %CD% 在运行时展开。
+  const q = (x) => '"' + String(x) + '"'
+  const cmdLines = [
+    '@echo off',
+    'setlocal',
+    'rem Generated by dsh-memora: incremental session export, quiet (0 token)',
+    'set "HERE=%~dp0"',
+    'pushd "%HERE%..\\.."',
+  ]
+  if (hasNode) cmdLines.push('node "%HERE%mem.mjs" archive --root "%CD%" >> "%HERE%tick.log" 2>&1')
+  else {
+    cmdLines.push('set ELECTRON_RUN_AS_NODE=1')
+    cmdLines.push(q(nodeExe) + ' "%HERE%mem.mjs" archive --root "%CD%" >> "%HERE%tick.log" 2>&1')
+  }
+  if (hasNode) cmdLines.push('node "%HERE%mem.mjs" build --root "%CD%" >> "%HERE%tick.log" 2>&1')
+  else cmdLines.push(q(nodeExe) + ' "%HERE%mem.mjs" build --root "%CD%" >> "%HERE%tick.log" 2>&1')
+  cmdLines.push('popd')
+  const shLines = ['#!/bin/sh', '# dsh-memora: 增量导出会话（0 token）']
   const shRun = hasNode
     ? 'node "' + memScript + '" archive --root "' + sl(r) + '" >> "' + logFile + '" 2>&1'
     : 'ELECTRON_RUN_AS_NODE=1 "' + sl(nodeExe) + '" "' + memScript + '" archive --root "' + sl(r) + '" >> "' + logFile + '" 2>&1'
-  const cmdLines = ['@echo off', 'chcp 65001 >nul', 'rem 由 dsh-memora 生成：把新会话增量导进 memory/L3_RAW（0 token），可挂计划任务']
-  const shLines = ['#!/bin/sh', '# 由 dsh-memora 生成：把新会话增量导进 memory/L3_RAW（0 token），可挂 cron']
-  // 计划任务不一定继承你当前的环境变量，DSH_HOME 若不是默认的 ~/.dsh 就写死进去
+  // 计划任务不一定继承你当前的环境变量。DSH_HOME 若不是默认的 ~/.dsh，写进 env.json
+  // （UTF-8，不在 cmd 里），CLI 启动时自己读。
   const envHome = String(process.env.DSH_HOME || '').trim()
-  if (envHome) cmdLines.push('set "DSH_HOME=' + envHome + '"')
   if (envHome) shLines.push('export DSH_HOME="' + envHome + '"')
   // 顺手刷新 AGENTS.md 顶上的「该做梦了」：用户不聊天时，日子照样在过。
-  const buildCmd = hasNode
-    ? 'node "' + memScript + '" build --root "' + sl(r) + '" >> "' + logFile + '" 2>&1'
-    : 'set ELECTRON_RUN_AS_NODE=1&& "' + sl(nodeExe) + '" "' + memScript + '" build --root "' + sl(r) + '" >> "' + logFile + '" 2>&1'
   const buildSh = hasNode
     ? 'node "' + memScript + '" build --root "' + sl(r) + '" >> "' + logFile + '" 2>&1'
     : 'ELECTRON_RUN_AS_NODE=1 "' + sl(nodeExe) + '" "' + memScript + '" build --root "' + sl(r) + '" >> "' + logFile + '" 2>&1'
-  cmdLines.push(cmdRun)
-  cmdLines.push(buildCmd)
   shLines.push(shRun)
   shLines.push(buildSh)
   // tick.vbs：用 wscript 跑，窗口样式 0 = 完全隐藏。计划任务指向它就不弹命令提示符、不抢焦点。
@@ -756,6 +861,10 @@ export function writeTickScript({ root, cfg = {} } = {}) {
   const cmdFile = path.join(sc, 'tick.cmd')
   const shFile = path.join(sc, 'tick.sh')
   const vbsFile = path.join(sc, 'tick.vbs')
+  // DSH_HOME 只写进 env.json，不进 .cmd（cmd 里出现非 ASCII 会解析错位）
+  try {
+    if (envHome) fs.writeFileSync(path.join(sc, 'env.json'), JSON.stringify({ dshHome: envHome }, null, 2) + LF, 'utf8')
+  } catch {}
   fs.writeFileSync(cmdFile, cmdLines.join(String.fromCharCode(13) + LF), 'utf8')
   fs.writeFileSync(shFile, shLines.join(LF), 'utf8')
   fs.writeFileSync(vbsFile, vbsLines.join(String.fromCharCode(13) + LF), 'ascii')
@@ -773,6 +882,21 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null, allowA
   const l1 = readIfExists(p(dir, FILES.l1))
   if (l1 === null) {
     throw new MemError('NO_L1', global ? '全局 L1 还不存在，先 memory_init --scope global' : 'L1 还不存在，先 memory_init')
+  }
+  if (!l1.trim()) {
+    throw new MemError(
+      'EMPTY_L1',
+      `${FILES.l1} 是空的。空 L1 同步进 AGENTS.md 等于每轮告诉模型「没有任何记忆」，` +
+        '所以没写。先往里面写身份、语气、红线，再跑 memory_build。'
+    )
+  }
+  if (looksMojibake(l1)) {
+    throw new MemError(
+      'BAD_ENCODING',
+      `${FILES.l1} 不是 UTF-8（多半是用记事本另存成了 ANSI/GBK）。` +
+        '直接同步会把乱码写进 AGENTS.md，所以停在这里。' +
+        '用「另存为 → 编码 UTF-8」重存这个文件，再跑一次 memory_build。'
+    )
   }
   const head =
     AGENTS_BEGIN +
@@ -797,10 +921,22 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null, allowA
   const cur = readIfExists(file)
   let next
   let action
+  if (looksMojibake(cur)) {
+    return {
+      ok: false,
+      action: 'bad-encoding',
+      file,
+      bytes: byteLen(block),
+      scope,
+      message:
+        'AGENTS.md 不是 UTF-8（多半是记事本另存成了 ANSI/GBK）。' +
+        '把它按 UTF-8 重存一遍再来，否则这次同步会把整个文件写成乱码。',
+    }
+  }
   if (cur === null) {
     next = block + LF_LINE
     action = 'created'
-  } else if (agentsBlock(cur) !== null) {
+  } else if (agentsBlock(cur) !== null || cur.indexOf(AGENTS_BEGIN) >= 0) {
     // 替换记忆段。先把所有段剥掉（历史上出现过两段并存的文件），再放一段回去。
     const rest = stripAgentsBlocks(cur).trimEnd()
     next = rest ? rest + LF_LINE + LF_LINE + block + LF_LINE : block + LF_LINE
@@ -1207,7 +1343,7 @@ export function detectExistingMemory({ root, cfg = {} } = {}) {
  *  内容一样就 skipped，不一样就覆盖（updated）——升级插件后副本不能留着老代码。 */
 export function installScripts(dir) {
   const out = []
-  const selfDir = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
+  const selfDir = path.dirname(fileURLToPath(import.meta.url))
   for (const name of ['mem.mjs', 'archive.mjs']) {
     const rel = path.join(DIRS.scripts, name).split(path.sep).join('/')
     const src = readIfExists(path.join(selfDir, name))
@@ -1445,8 +1581,10 @@ export function append({ root, cfg = {}, text, layer = 'buffer', tag = '' } = {}
 
   if (layer === 'buffer') {
     fs.mkdirSync(dir, { recursive: true })
-    fs.appendFileSync(p(dir, FILES.buffer), `${line}\n`, 'utf8')
-    const n = splitLines(readIfExists(p(dir, FILES.buffer)) ?? '').filter((l) => l.trim()).length
+    const bufFile = p(dir, FILES.buffer)
+    const prev = readIfExists(bufFile) ?? ''
+    fs.appendFileSync(bufFile, `${line}${eolOf(prev)}`, 'utf8')
+    const n = splitLines(readIfExists(bufFile) ?? '').filter((l) => l.trim()).length
     return { ok: true, layer: 'buffer', target: FILES.buffer, lines: n, due: n >= BUFFER_LIMIT }
   }
 
@@ -1454,7 +1592,8 @@ export function append({ root, cfg = {}, text, layer = 'buffer', tag = '' } = {}
     const file = p(dir, FILES[layer])
     const cur = readIfExists(file)
     if (cur === null) throw new MemError('NO_LAYER', `${FILES[layer]} 不存在。先跑 init，或把它建出来。`)
-    fs.writeFileSync(file, `${cur.replace(/\s*$/, '')}\n${line}\n`, 'utf8')
+    const eol = eolOf(cur)
+    fs.writeFileSync(file, `${cur.replace(/\s*$/, '')}${eol}${line}${eol}`, 'utf8')
     return { ok: true, layer, target: FILES[layer], bytes: byteLen(readIfExists(file) ?? '') }
   }
 
@@ -1532,7 +1671,7 @@ export function recall({ root, cfg = {}, query = '', limit = 40, includeRaw = fa
   if (!terms.length) terms.push(needle)
 
   // 同义词钩子（memory/recall_map.json）：一组词互为别名，命中任意一个就整组当探针。
-  // 没有它，「我那台 pve 咋了」搜不到只写了 192.0.2.10 的那行。
+  // 没有它，「我那台 pve 咋了」搜不到只写了 192.168.1.10 的那行。
   for (const [head, group] of Object.entries(readRecallMap(dir))) {
     if (String(head).startsWith('_')) continue
     const words = [head, ...(Array.isArray(group) ? group : [])].map((x) => String(x).toLowerCase()).filter(Boolean)
@@ -1932,6 +2071,16 @@ function hasFlag(argv, name, alias) {
 
 function cli(argv) {
   const args = [...argv]
+  // 计划任务/双击运行时不继承当前环境。生成脚本时把 DSH_HOME 写进了
+  // memory/scripts/env.json（UTF-8，避开 cmd 的编码坑），这里补读一次。
+  if (!process.env.DSH_HOME) {
+    try {
+      const here = path.dirname(fileURLToPath(import.meta.url))
+      const envFile = path.join(here, 'env.json')
+      const env = JSON.parse(fs.readFileSync(envFile, 'utf8'))
+      if (env && env.dshHome) process.env.DSH_HOME = String(env.dshHome)
+    } catch {}
+  }
   const root = takeFlag(args, 'root', 'r')
   const dir = takeFlag(args, 'dir')
   const json = hasFlag(args, 'json')
@@ -2016,6 +2165,28 @@ function cli(argv) {
         ].join('\n'),
       )
     }
+    case 'build': {
+      const scope = takeFlag(args, 'scope') || 'workspace'
+      const allowAppend = hasFlag(args, 'allow-append')
+      const r = build({ root, cfg, scope: scope === true ? 'workspace' : String(scope), allowAppend })
+      if (json) return out(r)
+      const label = { created: '新建了', replaced: '原地更新了', appended: '追加到末尾了', unchanged: '没变', stale: '跟 L1 不一致，没动', 'needs-permission': '需要许可才写', 'bad-encoding': '文件编码不是 UTF-8，没写' }[r.action] || r.action
+      return out(`${r.file}：${label}`)
+    }
+    case 'triage': {
+      const r = triage({ root, cfg, maxPending: Number(takeFlag(args, 'max-pending')) || 8 })
+      if (json) return out(r)
+      const lines = [
+        `缓冲：${r.buffer.lines.length} 条（digest ${r.buffer.digest}）`,
+        `L0：${r.l0.lines.length} 条`,
+        `原文：${r.raw.total} 个，其中未提炼 ${r.raw.pending} 个`,
+        `手机随手记：${r.memo.lines} 条`,
+        r.due ? '' : '（没到该做梦的时候，但可以手动做）',
+        '',
+        ...r.next.map((n) => `- ${n}`),
+      ]
+      return out(lines.filter(Boolean).join(LF_LINE))
+    }
     case 'commit': {
       const note = takeFlag(args, 'note', 'n')
       const digest = takeFlag(args, 'digest', 'd')
@@ -2044,13 +2215,13 @@ function cli(argv) {
         })
     }
     default:
-      throw new MemError('BAD_CMD', `未知命令：${cmd}（可用：status init append recall dream commit topics archive）`)
+      throw new MemError('BAD_CMD', `未知命令：${cmd}（可用：status init build append recall triage dream commit topics archive）`)
   }
 }
 
 // 只有直接跑这个文件才走 CLI
 const invokedDirectly =
-  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
 
 if (invokedDirectly) {
   try {
