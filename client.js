@@ -512,7 +512,7 @@ window.__ModuleLoader__.load({
           h('span', { style: { marginLeft: 'auto', color: C.err, fontSize: 10.5 } }, '诊断: ' + runtime.probe.error),
       );
 
-      const onbPendingSteps = onb && Array.isArray(onb.steps)
+      const onbPendingSteps = onb && onb.steps && typeof onb.steps === 'object'
         ? Object.keys(onb.steps).filter((k) => k !== 'scan' && onb.steps[k] !== 'done' && onb.steps[k] !== 'skipped').length
         : 0;
       const onbBar =
