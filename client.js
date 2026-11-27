@@ -269,7 +269,7 @@ window.__ModuleLoader__.load({
       '',
       '## 怎么说它就动',
       '- 「记一条 …」→ 进缓冲，不占上下文',
-      '- 「整理一下」→ 把碎片提炼成 L2/L3。不用你记：对话里它自己会问一句「要不要整理」，隔一天或攒到 8 条就提，满 20 条或 7 天说得更硬一点——你点头才做，摇头就翻篇',
+      '- 「整理一下」→ 把碎片提炼成 L2/L3。无需记规则：对话结束时会问一次「要不要整理」，隔一天或攒到 8 条就提，满 20 条或 7 天说得更硬一点——你点头才做，摇头就翻篇',
       '- 「查一下 …」→ 搜 L2/L3，先过一遍同义词钩子',
       '- 「把 L1 修回来」→ 从 `applied/` 的备份恢复，并同步 AGENTS.md',
       '- 「开始全量扫描」→ 历史会话导成原文再逐批提炼。第一次必须做，费 token',
@@ -288,7 +288,7 @@ window.__ModuleLoader__.load({
       '- `memory/` 整个目录可以直接 `git init` 版本化',
       '',
       '## 它做不到',
-      '- 不替你判断哪条重要：提炼质量取决于那一次对话',
+      '- 不判断条目重要性：提炼质量取决于该次对话',
       '- 不做向量检索，就是文件 + 关键词',
       '- 不跨机器同步',
       '',
@@ -485,7 +485,7 @@ window.__ModuleLoader__.load({
           h(
             'div',
             {
-              title: '不用你动手：对话里它自己会问一句要不要整理',
+              title: '自动提问：对话结束时询问是否整理',
               style: {
                 marginLeft: 'auto', fontSize: 11.5, padding: '4px 11px', borderRadius: 999,
                 background: mix(C.fg2, 8), color: C.fg2, border: '1px solid ' + mix(C.fg2, 20),
@@ -615,7 +615,7 @@ window.__ModuleLoader__.load({
           note || !cur
             ? h('div', { style: { color: C.fg3 } }, note || '…')
             : cur.missing
-              ? h('div', { style: { color: C.fg3 } }, '这一层还没生成。对我说「初始化记忆」，我会跑 memory_admin（action: init）。')
+              ? h('div', { style: { color: C.fg3 } }, '这一层尚未生成。输入「初始化记忆」触发 memory_admin（action: init）。')
               : cur.text
                 ? renderMd(cur.text)
                 : h('div', { style: { color: C.fg3 } }, '(空)'),

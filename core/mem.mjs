@@ -407,7 +407,7 @@ function stripAgentsBlocks(text) {
     const a = out.indexOf(AGENTS_BEGIN)
     if (a < 0) break
     const b = out.indexOf(AGENTS_END, a)
-    // 只有 begin 没有 end：文件被截断了（编辑器崩、同步盘断）。从 begin 到结尾都算我们的段，
+    // 只有 begin 没有 end：文件被截断（编辑器崩溃、同步盘中断）。从 begin 到文件尾均视为插件们的段，
     // 否则它会被当成「用户自己的内容」永久留在文件里，每次 build 都追加一段新的。
     out = b > a ? out.slice(0, a) + out.slice(b + AGENTS_END.length) : out.slice(0, a)
   }
@@ -421,7 +421,7 @@ function stripAgentsBlocks(text) {
 //
 // 做法：状态存 memory/.onboarding.json；只要没标 done，build() 就把下面
 // 这段写进 AGENTS.md 的记忆段顶部。模型每轮都读 AGENTS.md，所以这段
-// 优先级高于用户随口说的话，不会因为「先帮我改个 bug」就被冲掉。
+// 优先级高于当轮口头请求，不会因临时任务被覆盖。
 // 标 done 的唯一途径是 memory_admin({action:"onboarding-done"})，而它会先核对
 // 台账：还有没扫的会话、还有没提炼的原文，就不让标。
 
@@ -856,7 +856,7 @@ export function doctor({ root, cfg = {} } = {}) {
   return { ok: checks.every((c) => c.ok), checks }
 }
 
-/** 生成定时导出脚本（不替你注册计划任务，那一步要人点头） */
+/** 生成定时导出脚本；计划任务注册需用户确认，不代注册 */
 export function writeTickScript({ root, cfg = {} } = {}) {
   const LF = String.fromCharCode(10)
   const dir = memDir(root, cfg)
@@ -901,7 +901,7 @@ export function writeTickScript({ root, cfg = {} } = {}) {
   const shRun = hasNode
     ? 'node "' + memScript + '" archive --root "' + sl(r) + '" >> "' + logFile + '" 2>&1'
     : 'ELECTRON_RUN_AS_NODE=1 "' + sl(nodeExe) + '" "' + memScript + '" archive --root "' + sl(r) + '" >> "' + logFile + '" 2>&1'
-  // 计划任务不一定继承你当前的环境变量。DSH_HOME 若不是默认的 ~/.dsh，写进 env.json
+  // 计划任务不继承当前环境变量。DSH_HOME 非默认 ~/.dsh 时写入 env.json
   // （UTF-8，不在 cmd 里），CLI 启动时自己读。
   const envHome = String(process.env.DSH_HOME || '').trim()
   if (envHome) shLines.push('export DSH_HOME="' + envHome + '"')
@@ -935,7 +935,7 @@ export function writeTickScript({ root, cfg = {} } = {}) {
 
 /**
  * 把 L1 同步进 AGENTS.md。模型只读 AGENTS.md，L1 是给人看的源文本。
- * 没有 AGENTS.md → 建；有但我们没管过 → 追加一段（先备份）；
+ * 无 AGENTS.md → 新建；有但无本插件段 → 追加一段（先备份）；
  * 有 marker → 原位替换那一段，用户别的内容一个字不动。
  */
 export function build({ root, cfg = {}, scope = 'workspace', live = null, allowAppend = false, repair = false } = {}) {
@@ -1014,7 +1014,7 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null, allowA
     next = block + LF_LINE
     action = 'created'
   } else if (cur.indexOf(AGENTS_BEGIN) >= 0 && cur.indexOf(AGENTS_END) < 0 && !repair) {
-    // 有 begin 没 end：要么是我们自己的段被截断了（编辑器崩、同步盘断），
+    // 有 begin 没 end：本插件段被截断（编辑器崩溃、同步盘中断），
     // 要么是用户自己把 marker 贴进了笔记。分不清，就别默认可着劲儿往下切——
     // 切开容易把用户写的东西吃掉。让模型去问，明确要修再 repair=true。
     return {
@@ -1026,7 +1026,7 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null, allowA
       message:
         'AGENTS.md 里有一个没头没尾的记忆段标记（<!-- dsh-memory-layers:begin --> 找到了，结尾没有）。' +
         '可能是上次写到一半断了，也可能是这段标记本来就是用户自己写的。' +
-        '先给用户看一眼那段内容；确认是我写的、要重建，再 memory_admin({action:"build", repair: true})。',
+        '先向用户展示该段内容；确认由本插件写入且需重建后，再 memory_admin({action:"build", repair: true})。',
     }
   } else if (agentsBlock(cur) !== null || cur.indexOf(AGENTS_BEGIN) >= 0) {
     // 替换记忆段。先把所有段剥掉（历史上出现过两段并存的文件），再放一段回去。
@@ -1378,9 +1378,9 @@ export function rebuildTopics({ root, cfg = {} } = {}) {
 const FRESH_NEXT = [
   'L2 尚无事实。先一次问完三件事：',
   '',
-  '1. 你希望我怎么称呼你？',
-  '2. 有没有绝对不能做的事？（我该守的硬边界）',
-  '3. 你常用的设备、地址、入口有哪些？',
+  '1. 称呼。',
+  '2. 硬边界（绝对不能做的事）。',
+  '3. 常用设备、地址、入口。',
   '',
   '问完按分层写：',
   '- 称呼、说话风格、身份 → L2「用户档案」；其中「绝对不能做」写进 L1「硬边界」，一条一行。',
@@ -1667,7 +1667,7 @@ export function append({ root, cfg = {}, text, layer = 'buffer', tag = '' } = {}
   if (layer === 'l1') {
     throw new MemError(
       'L1_REFUSED',
-      'L1 每轮都进上下文，写它要花真金白银，插件不替你决定。要改：直接编辑 memory/L1_CORE_MEMORY.md，再按需同步到 AGENTS.md。',
+      'L1 每轮都进入上下文，占用持续成本，是否修改由用户决定。修改方式：直接编辑 memory/L1_CORE_MEMORY.md，再按需同步到 AGENTS.md。',
     )
   }
 
@@ -1753,7 +1753,7 @@ export function recall({ root, cfg = {}, query = '', limit = 40, includeRaw = fa
     targets.push(...rawFiles)
   }
 
-  // 中文没有空格分词，模型常常把整句丢进来（「我那台打印机 IP 是多少来着」）。
+  // 中文无空格分词，查询常为整句（「我那台打印机 IP 是多少来着」）。
   // 只做整串 includes 会一条都命不中，所以：切词 → 中文再补 2-gram → 打分排序。
   const STOP = new Set([
     '的', '了', '吗', '呢', '啊', '是', '在', '有', '我', '你', '他', '那', '这', '个', '和', '与',
@@ -1769,7 +1769,7 @@ export function recall({ root, cfg = {}, query = '', limit = 40, includeRaw = fa
   if (!terms.length) terms.push(needle)
 
   // 同义词钩子（memory/recall_map.json）：一组词互为别名，命中任意一个就整组当探针。
-  // 没有它，「我那台 pve 咋了」搜不到只写了 192.168.1.10 的那行。
+  // 无此映射时，「我那台 pve 咋了」无法命中仅含 192.168.1.10 的行。
   for (const [head, group] of Object.entries(readRecallMap(dir))) {
     if (String(head).startsWith('_')) continue
     const words = [head, ...(Array.isArray(group) ? group : [])].map((x) => String(x).toLowerCase()).filter(Boolean)

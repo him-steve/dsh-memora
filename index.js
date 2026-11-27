@@ -16,7 +16,7 @@ import * as archive from './core/archive.mjs'
 
 const defineTool = (definition) => ({
   // DSH 要求每个工具声明 output：schema 是返回值的 JSON Schema，
-  // render 把它转成给模型看的文本块。我们所有工具都返回一段文本，
+  // render 转换成面向模型的文本块。所有工具均返回一段文本，
   // 所以这里统一补，省得每个工具重复写。
   output: {
     schema: { type: 'string' },
