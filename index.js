@@ -165,6 +165,7 @@ const initTool = defineTool({
       '② memory_triage → memory_triage_commit（sessions 填文件名，一批 8 篇），直到未提炼归零；',
       '③ memory_onboarding({action:"setup"}) —— 一次装好快照、自检、定时导出脚本；装不上的用 tick 单独重来，不想要的用 skip 跳过；',
       '④ memory_onboarding({action:"done"}) 收尾，AGENTS.md 顶上的提示自动摘掉。',
+      '能一口气做完就别拆成几轮。用户中途打断（或者他自己没看见这条提示），回来第一句先 status 再接着做；也可以告诉他去面板「记忆 → 手册 → 第一次用」看流程，那里写着怎么补。',
       '',
       '这三件都在本地做，不联网。有两处要人点头才动：定时脚本只生成 tick.cmd/tick.sh，不自动注册计划任务；memory_archive 默认扫 $DSH_HOME/sessions 下所有工作区，会把别的项目的对话也导进来——用户只要本工作区就说一声。',
       '',

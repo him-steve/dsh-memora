@@ -8,6 +8,12 @@
 - 做梦：`memory_archive` → `memory_triage` → 归纳 → `memory_triage_commit`。听见「做下梦」、缓冲满 20、隔 7 天就跑。
 - 改本文件先问主人；改完跑 memory_build 同步进 AGENTS.md（模型读的是 AGENTS.md，不是这里）。
 
+## 骨架
+
+- 就几个纯文本文件：本文件、`L2_KNOWLEDGE.md`、`L3_ARCHIVE_MEMORY.md`、`L0_RECENT.md`、`L3_RAW/`、`recall_map.json`、`.last-dream`。
+- 缺哪个就建哪个，别引入数据库或外部服务——纯文件才能在任何机器上跑。
+- 别人的记忆也是 Markdown，给个目录就能并进来。
+
 ## 该记什么
 
 - 世界的属性可记：设备、地址、路径、账号规则、项目状态、决定和理由。
