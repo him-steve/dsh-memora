@@ -3,3 +3,4 @@ memory/
 *.log
 .DS_Store
 memory_backups/
+*.lock

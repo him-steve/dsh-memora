@@ -157,7 +157,70 @@ function p(memdir, rel) {
   return path.join(memdir, rel)
 }
 
+// 原子写：先写临时文件再改名。断电/被 kill 时，最坏是留下一个 .tmp，不会把
+// 原文件截成半截——AGENTS.md 半截的代价是模型每轮都读到一堆断句。
+export function writeTextAtomic(file, text) {
+  const dir = path.dirname(file)
+  fs.mkdirSync(dir, { recursive: true })
+  const tmp = path.join(dir, '.' + path.basename(file) + '.tmp-' + process.pid + '-' + Date.now())
+  fs.writeFileSync(tmp, text, 'utf8')
+  try {
+    fs.renameSync(tmp, file)
+  } catch (e) {
+    try { fs.unlinkSync(tmp) } catch (_) {}
+    throw e
+  }
+}
+
 /** 读文本；不存在返回 null，存在但为空返回 ''。这是幂等的关键。 */
+// 跨进程互斥：同一个工作区被两个窗口/定时任务同时写时，read-modify-write 会丢更新
+// （实测 4 个进程并发 append，60 条里丢了 7 条）。用 lock 文件串行化，超时就当锁坏了强行拿。
+function sleepMs(ms) {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+  } catch (_) {
+    const t = Date.now() + ms
+    while (Date.now() < t) {}
+  }
+}
+
+export function withLock(file, fn, { timeoutMs = 8000, staleMs = 15000 } = {}) {
+  const lock = file + '.lock'
+  fs.mkdirSync(path.dirname(lock), { recursive: true })
+  const started = Date.now()
+  let forced = false
+  // Windows 上 open('wx') 撞上「另一个进程正在建/删这个文件」会给 EPERM/EACCES，
+  // 不是 EEXIST，但实质就是有人在写——一律当忙，重试。
+  const BUSY = new Set(['EEXIST', 'EPERM', 'EACCES'])
+  for (;;) {
+    try {
+      const fd = fs.openSync(lock, 'wx')
+      try { fs.writeSync(fd, String(process.pid)) } catch (_) {}
+      try { fs.closeSync(fd) } catch (_) {}
+      break
+    } catch (e) {
+      if (!BUSY.has(e.code)) throw e
+      let st = null
+      try { st = fs.statSync(lock) } catch (_) {}
+      const stale = st && Date.now() - st.mtimeMs > staleMs
+      const timedOut = Date.now() - started > timeoutMs
+      if (stale || (timedOut && !forced)) {
+        // 锁主人多半已经死了：删掉重来；超时只强拆一次，避免无限循环
+        if (timedOut) forced = true
+        try { fs.unlinkSync(lock) } catch (_) {}
+        continue
+      }
+      if (timedOut) break // 实在拿不到就先干，宁可冒一次并发风险也别把用户卡死
+      sleepMs(15)
+    }
+  }
+  try {
+    return fn()
+  } finally {
+    try { fs.unlinkSync(lock) } catch (_) {}
+  }
+}
+
 export function readIfExists(file) {
   try {
     return fs.readFileSync(file, 'utf8')
@@ -374,7 +437,7 @@ export function readOnboarding(dir) {
 
 export function writeOnboarding(dir, state) {
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, FILES.onboarding), `${JSON.stringify(state, null, 2)}\n`, 'utf8')
+  writeTextAtomic(path.join(dir, FILES.onboarding), `${JSON.stringify(state, null, 2)}\n`)
   return state
 }
 
@@ -918,6 +981,7 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null, allowA
   const dreamBlock = dream && (dream.due || dream.hint) ? dreamReminder(dream) + LF_LINE + LF_LINE : ''
   const block = head + banner + dreamBlock + norm(l1) + LF_LINE + LF_LINE + AGENTS_END
   const file = global ? path.join(dshHome(), 'AGENTS.md') : path.join(requireRoot(root), 'AGENTS.md')
+  return withLock(path.join(dir, '.write'), () => {
   const cur = readIfExists(file)
   let next
   let action
@@ -981,9 +1045,9 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null, allowA
     return { ok: true, action: 'unchanged', file, bytes: byteLen(block), scope }
   }
   if (cur !== null) saveSnapshot(dir, cur, 'AGENTS')
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, next, 'utf8')
+  writeTextAtomic(file, next)
   return { ok: true, action, file, bytes: byteLen(block), scope }
+  })
 }
 
 /**
@@ -997,7 +1061,7 @@ export function initGlobal({ cfg = {} } = {}) {
   const l1File = p(dir, FILES.l1)
   if (readIfExists(l1File) === null) {
     const t = tpl(cfg, 'GLOBAL_L1.md')
-    fs.writeFileSync(l1File, t, 'utf8')
+    writeTextAtomic(l1File, t)
     created.push(FILES.l1)
   }
   const agents = build({ cfg, scope: 'global', allowAppend: true })
@@ -1125,14 +1189,14 @@ export function restore({ root, cfg = {}, mode = 'repair', from = '' } = {}) {
     if (text === null) throw new MemError('NO_SNAPSHOT', `找不到这个历史版本：${from}`)
     const cur = readIfExists(l1File)
     const backup = cur === null ? null : saveSnapshot(dir, cur)
-    fs.writeFileSync(l1File, text, 'utf8')
+    writeTextAtomic(l1File, text)
     return { ok: true, mode: 'from', from, bytes: byteLen(text), backup }
   }
 
   if (mode === 'reset') {
     const cur = readIfExists(l1File)
     const backup = cur === null ? null : saveSnapshot(dir, cur)
-    fs.writeFileSync(l1File, tplL1, 'utf8')
+    writeTextAtomic(l1File, tplL1)
     return { ok: true, mode: 'reset', bytes: byteLen(tplL1), backup }
   }
 
@@ -1167,8 +1231,8 @@ export function restore({ root, cfg = {}, mode = 'repair', from = '' } = {}) {
     return { ok: true, mode: 'repair', added: [], note: '骨架节都在，没动。' }
   }
   const backup = saveSnapshot(dir, cur)
-  fs.writeFileSync(l1File, next, 'utf8')
-  fs.writeFileSync(p(dir, L1_HASH_FILE), sha(next).slice(0, 12), 'utf8')
+  writeTextAtomic(l1File, next)
+  writeTextAtomic(p(dir, L1_HASH_FILE), sha(next).slice(0, 12))
   return { ok: true, mode: 'repair', added, bytes: byteLen(next), backup }
 }
 
@@ -1492,7 +1556,7 @@ export function init({ root, cfg = {} } = {}) {
       continue
     }
     const content = tplName === null ? '' : tpl(cfg, tplName)
-    fs.writeFileSync(file, content, 'utf8')
+    writeTextAtomic(file, content)
     created.push(name)
   }
 
@@ -1598,22 +1662,27 @@ export function append({ root, cfg = {}, text, layer = 'buffer', tag = '' } = {}
     fs.mkdirSync(dir, { recursive: true })
     const bufFile = p(dir, FILES.buffer)
     const prev = readIfExists(bufFile) ?? ''
-    fs.appendFileSync(bufFile, `${line}${eolOf(prev)}`, 'utf8')
-    const n = splitLines(readIfExists(bufFile) ?? '').filter((l) => l.trim()).length
-    return { ok: true, layer: 'buffer', target: FILES.buffer, lines: n, due: n >= BUFFER_LIMIT }
+    return withLock(p(dir, '.write'), () => {
+      fs.appendFileSync(bufFile, `${line}${eolOf(prev)}`, 'utf8')
+      const n = splitLines(readIfExists(bufFile) ?? '').filter((l) => l.trim()).length
+      return { ok: true, layer: 'buffer', target: FILES.buffer, lines: n, due: n >= BUFFER_LIMIT }
+    })
   }
 
   if (layer === 'l2' || layer === 'l3') {
     const file = p(dir, FILES[layer])
-    const cur = readIfExists(file)
-    if (cur === null) throw new MemError('NO_LAYER', `${FILES[layer]} 不存在。先跑 init，或把它建出来。`)
-    const eol = eolOf(cur)
-    fs.writeFileSync(file, `${cur.replace(/\s*$/, '')}${eol}${line}${eol}`, 'utf8')
-    return { ok: true, layer, target: FILES[layer], bytes: byteLen(readIfExists(file) ?? '') }
+    return withLock(p(dir, '.write'), () => {
+      const cur = readIfExists(file)
+      if (cur === null) throw new MemError('NO_LAYER', `${FILES[layer]} 不存在。先跑 init，或把它建出来。`)
+      const eol = eolOf(cur)
+      writeTextAtomic(file, `${cur.replace(/\s*$/, '')}${eol}${line}${eol}`)
+      return { ok: true, layer, target: FILES[layer], bytes: byteLen(readIfExists(file) ?? '') }
+    })
   }
 
   if (layer === 'l0') {
     const file = p(dir, FILES.l0)
+    return withLock(p(dir, '.write'), () => {
     let cur = readIfExists(file)
     if (cur === null) throw new MemError('NO_LAYER', `${FILES.l0} 不存在。先跑 init。`)
     // 插到「## 近期」节末尾（下一个 ## 之前）
@@ -1630,8 +1699,9 @@ export function append({ root, cfg = {}, text, layer = 'buffer', tag = '' } = {}
       const tail = lines.slice(end).join('\n')
       cur = `${head}\n${line}\n${tail ? `\n${tail}` : ''}`
     }
-    fs.writeFileSync(file, cur, 'utf8')
+    writeTextAtomic(file, cur)
     return { ok: true, layer: 'l0', target: FILES.l0, bytes: byteLen(cur) }
+    })
   }
 
   throw new MemError('BAD_LAYER', `layer 只能是 buffer / l0 / l2 / l3，收到：${layer}`)
@@ -1879,7 +1949,13 @@ export function dream({ root, cfg = {} } = {}) {
  * 并发保护：digest 与当前缓冲不一致就拒绝，让调用方重新 dream。
  * 宁可多一轮，也不静默丢掉期间新写的内容。
  */
-export function commit({ root, cfg = {}, l3Summary = '', l2Append = [], digest = '', keepL0 = false } = {}) {
+export function commit(args = {}) {
+  const dir = memDir(args.root, args.cfg)
+  // 和 append/build 共用一把锁：做梦期间有人 append，不能读到写一半的缓冲
+  return withLock(p(dir, '.write'), () => commitBody(args))
+}
+
+function commitBody({ root, cfg = {}, l3Summary = '', l2Append = [], digest = '', keepL0 = false } = {}) {
   const dir = memDir(root, cfg)
 
   // 铁律：核心结构被改坏时拒绝做梦——否则会把内容写进一个已经失能的记忆里
