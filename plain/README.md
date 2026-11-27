@@ -24,7 +24,7 @@
 | `memory/L1_CORE_MEMORY.md` | 常驻规矩：怎么查、什么时候写、人设、硬边界 | 每轮 |
 | `memory/L2_KNOWLEDGE.md` | 硬事实：设备、地址、路径、项目状态 | 问到才读 |
 | `memory/L3_ARCHIVE_MEMORY.md` | 决策、理由、踩过的坑 | 按关键词搜 |
-| `memory/L0_RECENT.md` | 最近两周的琐事 | 问「前几天那事」 |
+| `memory/L0_RECENT.md` | 最近 14 天短期事务 | 查询涉及近 14 天时 |
 | `memory/L3_RAW/` | 会话原文，一字不改 | 摘要对不上才翻 |
 | `memory/recall_map.json` | 同义词表：一组词互为别名 | 查询前扩展关键词 |
 | `memory/temp_new_memory.log` | 没整理的缓冲，一行一条 | 整理时清空 |

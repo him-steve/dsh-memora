@@ -2,22 +2,22 @@
 
 ## 记忆怎么用
 
-- 答设备、地址、路径、账号规则、旧决定之前，先 `memory_recall`；查不到就说不知道。
-- 出现「继续」「上次」「之前」「那个」或前情不明：先 recall 或查 L0，不推测。
-- 顺序 recall → 整读 L2 → grep L3_RAW → 近两周看 L0。
-- 随口一条 `memory_append`；硬事实进 L2，有理由的历史进 L3。
-- 整理：`memory_triage` → 归纳 → `memory_triage_commit`；听见「整理记忆」、缓冲 20 条、隔 7 天就做。
+- 涉及设备、地址、路径、账号规则、旧决定：先 `memory_recall`；未检索到记录时明确声明未知，严禁假设推断。
+- 出现「继续」「上次」「之前」「那个」或前情不明：先 recall 或查 L0。
+- 检索顺序：recall → L2 全文 → L3_RAW 关键词 → 近 14 天查 L0。
+- 单条记录用 `memory_append`；确定事实进 L2，含理由的历史进 L3。
+- 整理：`memory_triage` → 归纳 → `memory_triage_commit`；触发条件为「整理记忆」指令、缓冲达 20 条或间隔 7 天。
 - 修改本文件需用户确认；修改后 `memory_admin`（action: build）同步 AGENTS.md。
 
 ## 骨架
 
-- 纯文本文件：本文件、L2_KNOWLEDGE.md、L3_ARCHIVE_MEMORY.md、L0_RECENT.md、L3_RAW/、recall_map.json。缺就建，不引数据库、不引外部服务。
-- 别人的记忆也是 Markdown，给目录就能并；纯文件才能跨机器跑。
+- 纯文本文件：本文件、L2_KNOWLEDGE.md、L3_ARCHIVE_MEMORY.md、L0_RECENT.md、L3_RAW/、recall_map.json。缺失则新建；不引入数据库与外部服务。
+- 外部记忆同为 Markdown，提供目录即可合并；纯文件格式可跨机器迁移。
 
 ## 该记什么
 
 - 世界的属性：设备、地址、路径、账号规则、项目状态、决定和理由。
-- 用户习惯等他开口；凭据只写指针；过期就删。
+- 用户偏好以用户明示为准；凭据只记指针；失效条目及时清理。
 
 ## 身份
 
