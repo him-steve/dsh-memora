@@ -171,20 +171,20 @@ const initTool = defineTool({
     if (r.next) out.push('', '---', r.next)
     out.push(
       '',
-      '如果是用户第一次用（刚刚让建的），别直接就完事——接着问三个问题，一次问完：',
-      '① 怎么称呼你；② 这台机器你主要拿来做什么；③ 有什么我必须守的规矩（比如别删数据、别花钱、别开公网）。',
-      '拿到回答就分拣：规矩进 L1（改完记得提醒重跑 init 或手动镜像进 AGENTS.md）、具体事实进 L2、有理由的历史进 L3。',
+      '用户第一次使用时，一次问完三个问题：',
+      '① 怎么称呼；② 这台机器主要用来做什么；③ 必须守的规矩（删数据、花钱、开公网这类）。',
+      '回答分拣：规矩进 L1（改完提醒重跑 init 或镜像 AGENTS.md）、事实进 L2、有理由的历史进 L3。',
       '',
-      '问完再补一句：如果这个人以前用过别的 AI（有 AGENTS.md / CLAUDE.md / .cursorrules / NOTES.md），',
-      '说一句「导入我原来的记忆」，就调 memory_admin（action: import） 读一遍，按同样的规则分拣进去，别让他重讲一遍。',
+      '存在旧记忆文件时（AGENTS.md / CLAUDE.md / .cursorrules / NOTES.md），调 memory_admin（action: import）读取，',
+      '按同一规则分拣，不必让用户重述。',
       '',
       ...(onbScanNeeded
         ? [
-            '⛔ 还有一件必须做的事：首启一次装好。这台机器上有旧对话（' + (onb.oldSessions || '若干') + ' 个会话是 24 小时前的），',
-            '把它们扫一遍，记忆才有东西可查；不扫的话 L2/L3 是空的。',
-            '现在 AGENTS.md 顶上已经挂了一条强制提示，每轮都在，直到装完为止——用户先聊别的也别理它，先把这件事说出来。',
-            '**别等用户下指令，也别指望他自己去配**：他是来用工具的，不是来装系统的。你先用一句话说清代价（大概 N 个会话、M 万字），然后直接开工；只有他明确说「先别扫 / 以后再说」才停手。',
-            '按顺序做（中断了先调 memory_admin({action:"onboarding-status"}) 看还差哪步，别从头重来）：',
+            '⛔ 首启未完成：这台机器上有旧对话（' + (onb.oldSessions || '若干') + ' 个会话是 24 小时前的），',
+            '需要扫一遍；不扫的话 L2/L3 为空。',
+            'AGENTS.md 顶部有提示，直到装完为止。',
+            '开工前报会话数、字数与预估 token；用户明确说「先别扫」时停止。',
+            '顺序（中断后先调 memory_admin({action:"onboarding-status"})，从断点继续）：',
             '① memory_admin({action:"archive", all:true}) 反复调到「还没扫过」归零；',
             '② memory_triage → memory_triage_commit（sessions 填文件名，一批 8 篇），直到未提炼归零；',
             '③ 扫完别另外点安装：memory_triage_commit 收尾时会自己补做快照、自检、定时脚本（也可以 memory_admin({action:"onboarding-setup"}) 手动来一遍）；',
@@ -192,10 +192,10 @@ const initTool = defineTool({
             '能一口气做完就别拆成几轮。用户中途打断，回来第一句先 status 再接着做；也可以指他去面板「记忆 → 手册 → 第一次用」看流程。',
           ]
         : [
-            '这个工作区是新开的，没有旧对话要扫——全量扫描对它没意义，别去扫。',
-            '快照、自检、定时脚本 init 已经顺手装好了（memory_backups/、memory/scripts/tick.*），首启就算完成。',
-            '之后正常用：每 7 天、或缓冲满 20 条，整理记忆（memory_triage → memory_triage_commit）就够了。',
-            '只有一种情况要回头扫：用户以前在别的机器/别的工具里攒了记录，或者他明确说「把我以前的对话全导一遍」。',
+            '这个工作区没有旧对话，全量扫描跳过。',
+            '快照、自检、定时脚本已随 init 装好（memory_backups/、memory/scripts/tick.*）。',
+            '之后每 7 天、或缓冲满 20 条，整理记忆（memory_triage → memory_triage_commit）。',
+            '需要回扫的情况：用户在别的机器或别的工具里攒过记录，或要求把历史对话全部导入。',
           ]),
       '',
       '这三件都在本地做，不联网。有两处要人点头才动：定时脚本只生成 tick.cmd/tick.sh，不自动注册计划任务；memory_admin（action: archive） 默认扫 $DSH_HOME/sessions 下所有工作区，会把别的项目的对话也导进来——用户只要本工作区就说一声。',
@@ -486,7 +486,7 @@ function autoSetup(root) {
 const onboardingTool = defineTool({
   name: 'memory_onboarding',
   description:
-    '首启引导：状态、一次性安装、断点补漏。全量扫描没做完时 AGENTS.md 顶上挂着强制提示，每轮都在，优先级高于用户当下让你做的事。status 看还差哪步；setup 一次做完快照/自检/定时脚本；done 在全部做完后摘掉提示；reset 重开；skip 跳过某一项。',
+    '首启引导：状态、一次性安装、断点补漏。全量扫描没做完时，AGENTS.md 顶部保留提示。status 看还差哪步；setup 一次做完快照/自检/定时脚本；done 在全部做完后摘掉提示；reset 重开；skip 跳过某一项。',
   parameters: {
     action: {
       type: 'string',
@@ -654,7 +654,7 @@ const exportTool = defineTool({
 const importTool = defineTool({
   name: 'memory_import',
   description:
-    '给已经有一堆旧记忆的用户用：扫工作区里可能存着记忆的文件（AGENTS.md、CLAUDE.md、.cursorrules、README、docs/*.md、notes/*.md 等），只读回预览，不写任何东西。拿到预览后由你自己判断每条该进哪一层，再用 memory_append 逐条写入。先跑这个，别猜用户有什么记忆。',
+    '给已经有一堆旧记忆的用户用：扫工作区里可能存着记忆的文件（AGENTS.md、CLAUDE.md、.cursorrules、README、docs/*.md、notes/*.md 等），只读，返回预览，不写盘。之后用 memory_append 逐条写入。',
   parameters: {
     paths: {
       type: 'string',
@@ -721,7 +721,7 @@ const importTool = defineTool({
 const restoreTool = defineTool({
   name: 'memory_restore',
   description:
-    '把被改乱的 L1 修回来。mode=repair（默认）只把缺失的骨架节从模板补回，你写的正文不动；mode=reset 整份换回出厂模板；from 指定 applied/ 里某个历史版本整份恢复。每次恢复前都会先把当前内容存一份。',
+    '把被改乱的 L1 修回来。mode=repair（默认）只把缺失的骨架节从模板补回，正文不动；mode=reset 整份换回出厂模板；from 指定 applied/ 里某个历史版本整份恢复。每次恢复前都会先把当前内容存一份。',
   parameters: {
     mode: {
       type: 'string',
@@ -759,7 +759,7 @@ const restoreTool = defineTool({
     if (r.mode === 'from') {
       out.push(`已从历史版本恢复：${r.from}（${r.bytes} 字节）`)
     } else if (r.mode === 'reset') {
-      out.push(`已整份恢复成出厂模板（${r.bytes} 字节）。你原来写的正文没了。`)
+      out.push(`已整份恢复成出厂模板（${r.bytes} 字节），原正文已覆盖。`)
     } else if (r.added.length) {
       out.push(`补回了缺失的节：${r.added.join('、')}（现在 ${r.bytes} 字节）`)
     } else {

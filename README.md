@@ -1,5 +1,9 @@
 # dsh-memora
 
+[![Release](https://img.shields.io/github/v/release/him-steve/dsh-memora?label=release)](https://github.com/him-steve/dsh-memora/releases)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![DSH](https://img.shields.io/badge/DSH-0.2.x-5a67d8)](https://github.com/deepseek-ai)
+
 给 AI 加一套分层记忆：每轮只占几百 token 知道你是谁，剩下的存在磁盘上，用到再翻。
 
 文件是本体，插件只是壳。插件坏了、DSH 升级了、你换了别的客户端，`memory/` 里的东西都还在。

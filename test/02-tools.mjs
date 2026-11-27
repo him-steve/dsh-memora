@@ -40,7 +40,7 @@ seedOldSessions(process.env.DSH_HOME, 3, root) // 老用户迁移 → 首启要�
 
 console.log('[2] memory_init 返回里有强制全量扫描的话')
 const initOut = await byName.memory_init.execute({ root }, {})
-ok('提到首启一次装好', String(initOut).includes('首启一次装好'), String(initOut).slice(0, 80))
+ok('提到首启未完成', String(initOut).includes('首启未完成'), String(initOut).slice(0, 80))
 ok('提到 memory_admin 收尾', String(initOut).includes('memory_admin'))
 const agents = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8')
 ok('AGENTS.md 挂着首启提示', agents.includes('记忆还没装完') || agents.includes('记忆还差几步安装'))
