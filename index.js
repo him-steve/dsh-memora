@@ -67,6 +67,11 @@ const statusTool = defineTool({
     const root = resolveRoot(args, exec)
     if (!root) return fail(NO_ROOT)
     const s = mem.status({ root })
+    // 顺手把 AGENTS.md 里的「该做梦了」刷新一下：模型每轮读 AGENTS.md，
+    // 不刷新的话它永远不知道日子过了。build 内容没变就不写盘。
+    try {
+      mem.build({ root })
+    } catch {}
     const lines = [`记忆目录：${s.dir}`, '']
     for (const l of s.layers) {
       const flag = l.over ? '  ⚠ 超出预算' : ''
@@ -238,7 +243,13 @@ const appendTool = defineTool({
     if (!root) return fail(NO_ROOT)
     const r = mem.append({ root, text: args.text, layer: args.layer || 'buffer' })
     const where = r.layer === 'buffer' ? `缓冲（现 ${r.lines} 条）` : r.target
-    return `已记入 ${where}。${r.due ? '\n缓冲已满 20 条，建议现在做一次梦。' : ''}`
+    // 缓冲一变，AGENTS.md 里的「该做梦了」可能刚从无到有；写进去，下一轮模型就看见了。
+    try {
+      mem.build({ root })
+    } catch {}
+    const d = mem.dreamStatus({ root })
+    const hint = d.due ? '\n⏰ ' + d.reasons.join('；') + ' —— 该做梦了（memory_triage → memory_triage_commit）。' : ''
+    return `已记入 ${where}。${hint}`
   },
 })
 
