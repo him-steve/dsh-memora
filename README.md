@@ -157,7 +157,7 @@ AGENTS.md               一段带版本号的记忆导航
 | `memory_triage_commit` | 落盘：归纳结果写进 L2/L3，清缓冲，写台账 |
 | `memory_admin({action})` | 其余全部：`init` / `build` / `archive` / `export` / `import` / `restore` / `onboarding-status|setup|tick|skip|done|reset` |
 
-为什么合并：工具定义每轮都随请求发一遍。12 个分开时 schema 实测 8,872 字节（约 2.2–2.7K token），比 L1 那 1,800 字节还贵三倍多；合并成 6 个，省下的就是每轮的固定开销。
+为什么合并：工具定义每轮都随请求发一遍。12 个分开时 schema 实测 8,872 字节（约 2.2–2.7K token），比 L1 那 1,800 字节还贵三倍多；合并成 6 个后实测 6,353 字节（约 1.6–1.9K token），省下约 2.5KB。
 
 ## 第一次用：一次装好，断了能补
 
