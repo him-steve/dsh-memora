@@ -7,7 +7,7 @@
 ## 三步装上
 
 1. 把 `memory/` 整个目录放到工作区根。
-2. 把 `AGENTS.sample.md` 改名成你工具的规则文件（DSH/Cursor 用 `AGENTS.md`），放到工作区根；或者只把那几行粘进它的系统提示。
+2. 把 `AGENTS.sample.md` 改名为所用工具的规则文件名（DSH/Cursor 为 `AGENTS.md`），放到工作区根；或将其中条目并入该工具的系统提示。
 3. 让 AI 先读 `memory/L1_CORE_MEMORY.md`。
 
 | 工具 | 放哪 |

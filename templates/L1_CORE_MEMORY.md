@@ -3,11 +3,11 @@
 ## 记忆怎么用
 
 - 答设备、地址、路径、账号规则、旧决定之前，先 `memory_recall`；查不到就说不知道。
-- 「继续」「上次」「之前」「那个」或前情不明：先 recall 或查 L0，别猜。
+- 出现「继续」「上次」「之前」「那个」或前情不明：先 recall 或查 L0，不推测。
 - 顺序 recall → 整读 L2 → grep L3_RAW → 近两周看 L0。
 - 随口一条 `memory_append`；硬事实进 L2，有理由的历史进 L3。
 - 整理：`memory_triage` → 归纳 → `memory_triage_commit`；听见「整理记忆」、缓冲 20 条、隔 7 天就做。
-- 改本文件先问用户，改完 `memory_admin`（action: build）同步 AGENTS.md。
+- 修改本文件需用户确认；修改后 `memory_admin`（action: build）同步 AGENTS.md。
 
 ## 骨架
 
