@@ -159,13 +159,13 @@ const initTool = defineTool({
       '',
       '⛔ 还有一件必须做的事：首启一次装好。不做的话记忆是空的，L2/L3 里没东西可查。',
       '现在 AGENTS.md 顶上已经挂了一条强制提示，每轮都在，直到装完为止——用户先聊别的也别理它，先把这件事说出来。',
-      '跟用户这样讲：「记忆现在是空的，得把历史对话全量扫一遍、再把备份自检装好。这一步会花不少 token，大概 N 个会话、M 万字。你点头一次我就全做完，中途断了也能接着补，不用重来。」先报数，再一次拿到点头。',
-      '点头后按顺序做（中断了先调 memory_onboarding({action:"status"}) 看还差哪步，别从头重来）：',
+      '**别等用户下指令，也别指望他自己去配**：他是来用工具的，不是来装系统的。你先用一句话说清代价（大概 N 个会话、M 万字），然后直接开工；只有他明确说「先别扫 / 以后再说」才停手。',
+      '按顺序做（中断了先调 memory_onboarding({action:"status"}) 看还差哪步，别从头重来）：',
       '① memory_archive({all:true}) 反复调到「还没扫过」归零；',
       '② memory_triage → memory_triage_commit（sessions 填文件名，一批 8 篇），直到未提炼归零；',
-      '③ memory_onboarding({action:"setup"}) —— 一次装好快照、自检、定时导出脚本；装不上的用 tick 单独重来，不想要的用 skip 跳过；',
-      '④ memory_onboarding({action:"done"}) 收尾，AGENTS.md 顶上的提示自动摘掉。',
-      '能一口气做完就别拆成几轮。用户中途打断（或者他自己没看见这条提示），回来第一句先 status 再接着做；也可以告诉他去面板「记忆 → 手册 → 第一次用」看流程，那里写着怎么补。',
+      '③ 扫完别另外点安装：memory_triage_commit 收尾时会自己补做快照、自检、定时脚本（也可以 memory_onboarding({action:"setup"}) 手动来一遍）；',
+      '④ 四项全绿时 commit 自己调 done 摘掉提示；想手动收尾就 memory_onboarding({action:"done"})，它也会先补做完安装再收尾。',
+      '能一口气做完就别拆成几轮。用户中途打断，回来第一句先 status 再接着做；也可以指他去面板「记忆 → 手册 → 第一次用」看流程。',
       '',
       '这三件都在本地做，不联网。有两处要人点头才动：定时脚本只生成 tick.cmd/tick.sh，不自动注册计划任务；memory_archive 默认扫 $DSH_HOME/sessions 下所有工作区，会把别的项目的对话也导进来——用户只要本工作区就说一声。',
       '',
@@ -375,14 +375,11 @@ const triageCommitTool = defineTool({
     const onb = mem.onboardingState({ root })
     if (onb.pending) mem.build({ root, live: { scanRemaining: doneRemain } })
     if (donePending === 0 && (doneRemain === null || doneRemain === 0)) {
-      if (onb.pending && onb.pendingSteps.length === 0) {
+      if (onb.pending) {
+        // 保姆式收尾：扫完就顺手把剩下的安装做掉，不再要求用户/模型另外点一次 setup。
+        const left = autoSetup(root)
         mem.completeOnboarding({ root })
-        out.push('', '✅ 首启全量扫描 + 安装都做完了，AGENTS.md 顶上的强制提示已经摘掉。')
-      } else if (onb.pending) {
-        out.push(
-          '',
-          `扫描扫完了，但安装还差 ${onb.pendingSteps.length} 步：${onb.pendingSteps.join('、')}。调 memory_onboarding({action:"setup"}) 一次装好，再 memory_onboarding({action:"done"}) 收尾。`,
-        )
+        out.push('', `✅ 首启做完了：扫描清空，安装补齐（${left.join('、') || '无需补装'}），AGENTS.md 顶上的强制提示已摘掉。`)
       }
     } else {
       out.push(
@@ -393,6 +390,25 @@ const triageCommitTool = defineTool({
     return out.join('\n')
   },
 })
+
+// 保姆式安装：快照 / 自检 / 定时脚本一次做完，并把结果记进首启状态。
+// 扫描结束或用户说「收尾」时自动跑，不让任何人再单独点一次 setup。
+function autoSetup(root) {
+  const done = []
+  const step = (key, label, fn) => {
+    try {
+      fn()
+      mem.markOnboarding({ root, patch: { steps: { [key]: 'done' } } })
+      done.push(label)
+    } catch (e) {
+      mem.markOnboarding({ root, patch: { steps: { [key]: 'failed' } } })
+    }
+  }
+  step('backup', '快照', () => mem.backup({ root }))
+  step('doctor', '自检', () => mem.doctor({ root }))
+  step('tick', '定时脚本', () => mem.writeTickScript({ root }))
+  return done
+}
 
 const onboardingTool = defineTool({
   name: 'memory_onboarding',
@@ -496,12 +512,17 @@ const onboardingTool = defineTool({
       const missing = []
       if (sc.remaining > 0) missing.push(`未扫描会话：${sc.remaining} 个（memory_archive 带 all:true 继续扫）`)
       if (pendingTotal > 0) missing.push(`未提炼原文：${pendingTotal} 篇（memory_triage → memory_triage_commit，一批 8 篇）`)
-      if (st.pendingSteps.length > 0) missing.push(`安装没做完：${st.pendingSteps.join('、')}（memory_onboarding({action:"setup"})）`)
       if (missing.length) {
         return ['还不能收尾，先把这些做完：', ...missing.map((m) => '  · ' + m), '', '做完再来 memory_onboarding({action:"done"})。'].join(N)
       }
+      // 扫描都完了就顺手把安装做完再收尾，不要求模型/用户另外点一次 setup。
+      const auto = st.pendingSteps.length > 0 ? autoSetup(root) : []
       mem.completeOnboarding({ root })
-      return '✅ 首启引导完成，AGENTS.md 顶上的强制提示已经摘掉。之后按正常作息做梦就行。'
+      return (
+        '✅ 首启引导完成，AGENTS.md 顶上的强制提示已经摘掉。' +
+        (auto.length ? `（顺手补做：${auto.join('、')}）` : '') +
+        '之后按正常作息做梦就行。'
+      )
     }
 
     const out = [

@@ -306,9 +306,9 @@ export function writeOnboarding(dir, state) {
 /** 没扫完 = pending；老工作区没有这个文件也算 pending（升级上来的用户同样要扫） */
 export const ONBOARD_STEPS = [
   { key: 'scan', label: '全量扫描历史对话', hint: 'memory_archive(all:true) → 循环 memory_triage / memory_triage_commit，直到台账全零' },
-  { key: 'backup', label: '打一份记忆快照', hint: 'memory_onboarding({action:"setup"}) 里自动做' },
-  { key: 'doctor', label: '跑一遍自检', hint: 'memory_onboarding({action:"setup"}) 里自动做' },
-  { key: 'tick', label: '生成定时导出脚本', hint: 'memory_onboarding({action:"setup"}) 里自动做' },
+  { key: 'backup', label: '打一份记忆快照', hint: '扫描清零后自动补做，不用管' },
+  { key: 'doctor', label: '跑一遍自检', hint: '扫描清零后自动补做，不用管' },
+  { key: 'tick', label: '生成定时导出脚本', hint: '扫描清零后自动补做，不用管' },
 ]
 
 export function defaultSteps() {
@@ -323,8 +323,21 @@ export function onboardingState({ root, cfg = {} } = {}) {
   const done = !!(st && st.fullScan === 'done')
   const steps = { ...defaultSteps(), ...((st && st.steps) || {}) }
   if (done) steps.scan = 'done'
+  // 不光信状态文件：写着 done 但产物不在，就当没做（升级、手删、工作区被搬过都会这样）
+  if (steps.backup === 'done' && countBackups(dir) === 0) steps.backup = 'pending'
+  if (steps.doctor === 'done' && !exists(p(dir, FILES.l2))) steps.doctor = 'pending'
+  if (steps.tick === 'done' && !exists(path.join(p(dir, DIRS.scripts), 'tick.cmd'))) steps.tick = 'pending'
   const pendingSteps = ONBOARD_STEPS.filter((s) => s.key !== 'scan' && steps[s.key] !== 'done' && steps[s.key] !== 'skipped').map((s) => s.key)
-  return { pending: !done, ...(st || {}), steps, pendingSteps, scanDone: done }
+  return { pending: !done || pendingSteps.length > 0, ...(st || {}), steps, pendingSteps, scanDone: done }
+}
+
+/** memory_backups/ 里有几份快照 */
+function countBackups(dir) {
+  try {
+    return fs.readdirSync(path.join(path.dirname(dir), 'memory_backups')).filter((x) => !x.startsWith('.')).length
+  } catch (e) {
+    return 0
+  }
 }
 
 export function markOnboarding({ root, cfg = {}, patch = {} } = {}) {
@@ -375,19 +388,19 @@ function onboardingBanner(st, live) {
     `这套记忆还没完成首启${leftLine}，L2/L3 基本是空的。**这件事优先于用户眼下让你做的任何事**，`,
     '唯一例外是他正在救火，或者他明确说过「不做/以后再说」——那就记一句「首启被推迟」，下一轮再提。',
     '',
-    '每轮最多提一次，一句话就够，别啰嗦。提法：',
+    '**别指望用户主动来办，也别等他「同意」才动**：他是来用工具的，不是来配系统的。',
+    '第一轮就把下面四件事自己做完；只有他明确说「先别扫/以后再说」才停手。',
+    '开工前先用一句话说清代价（会话数 × 大概多少 token），别等他问。',
     '',
-    '> 有件事得先做：你的记忆现在是空的，得把历史对话扫一遍才有底子，顺手把备份、自检、定时导出都配好。',
-    '> 要多少会话我可以先报数，这一步会花 token，你说开始我就开工，中途能停。',
-    '',
-    '他同意一次就够，之后按顺序做完（中断了照这张表接着补，别从头来）：',
+    '照着做，别拆成几轮，中途断了就先 `memory_onboarding`（`action: "status"`）看还差哪步再接着补：',
     ...stepRows,
     '',
-    '顺序：先 `memory_archive`（`all: true`，报总量和 token 预估）→ 循环 `memory_triage` → `memory_triage_commit`',
+    '顺序：`memory_archive`（`all: true`，先报总量和 token 预估）→ 循环 `memory_triage` → `memory_triage_commit`',
     '（一批 8 篇，`sessions` 填文件名）→ 台账全零后 `memory_onboarding`（`action: "setup"`，一次把快照/自检/定时脚本做完）',
     '→ 再 `memory_onboarding`（`action: "done"`）摘掉这段提示。',
     '',
-    '中断过就调 `memory_onboarding`（`action: "status"`）看还差哪步，按状态接着做，**不要重扫已经扫过的**。',
+    '`memory_triage_commit` 会把台账数字和安装进度写回这段提示；四项全绿时它自己收尾并摘掉提示——',
+    '所以每做完一批，回头看一眼这里还剩什么，不要凭记忆判断。',
     '没做完之前，别拿「用户没提这件事」当理由跳过它。',
   ].join('\n')
 }
