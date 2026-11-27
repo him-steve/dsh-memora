@@ -505,7 +505,11 @@ const onboardingTool = defineTool({
 
     const out = [
       st.pending ? '首启引导：未完成，AGENTS.md 顶上正挂着强制提示。' : '首启引导：已完成（提示已摘掉）。',
-      `  ${st.scanDone ? '✅' : '⏳'} 全量扫描历史对话（剩余会话 ${sc.remaining} 个，未提炼原文 ${pendingTotal} 篇）`,
+      st.scanDone || (sc.remaining === 0 && pendingTotal === 0)
+        ? '  ✅ 全量扫描历史对话（扫完，提炼完）'
+        : sc.remaining > 0
+          ? `  ⏳ 全量扫描历史对话（还剩 ${sc.remaining} 个会话没导出）`
+          : `  ⏳ 提炼历史原文（已全部导出，还剩 ${pendingTotal} 篇没归纳）`,
       ...stepLines(st),
     ]
     if (st.pending) {
