@@ -1,7 +1,8 @@
 // 破坏性测试：拿真机不会遇到的脏数据、脏环境撞一遍 memory 插件。
-// 全程在 C:/temp/chaos-run 下的隔离目录，不碰真实 ~/.dsh 与工作区。
+// 全程在系统临时目录下的隔离目录，不碰真实 ~/.dsh 与工作区。
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { spawnSync, spawn } from 'node:child_process';
 
 const MEM = '../../core/mem.mjs';
@@ -12,7 +13,7 @@ const { pathToFileURL } = await import('node:url');
 const MEM_URL = new URL(MEM, import.meta.url).href;
 const ARCH_URL = new URL(ARCH, import.meta.url).href;
 
-const BASE = 'C:/temp/chaos-run';
+const BASE = path.join(os.tmpdir(), 'chaos-run');
 fs.rmSync(BASE, { recursive: true, force: true });
 fs.mkdirSync(BASE, { recursive: true });
 

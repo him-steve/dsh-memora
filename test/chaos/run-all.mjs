@@ -1,5 +1,5 @@
 // 跑全部破坏性测试：node test/chaos/run-all.mjs
-// 每轮独立进程；有的轮次会写 C:/temp 下的隔离目录（Windows 上需要可写）。
+// 每轮独立进程；有的轮次会写系统临时目录下的隔离目录（需要可写）。
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'

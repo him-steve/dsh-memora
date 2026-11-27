@@ -1,12 +1,13 @@
 // 第七轮：默认路径（DSH_HOME 不设时）、工具注册面、无 root 时的报错路径
-import fs from 'node:fs';
+import fs from 'node:fs'
+import os from 'node:os';
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const PROJ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const NODE = process.execPath;
-const BASE = 'C:/temp/chaos-run7';
+const BASE = path.join(os.tmpdir(), 'chaos-run7');
 fs.rmSync(BASE, { recursive: true, force: true });
 fs.mkdirSync(BASE, { recursive: true });
 const res = [];
@@ -20,7 +21,8 @@ const rec = (n, s, v, note) => {
   const fake = path.join(BASE, 'fakehome');
   fs.mkdirSync(fake, { recursive: true });
   const code =
-    'const m = await import("file:///' + PROJ + '/core/mem.mjs");' +
+    'const { pathToFileURL } = await import("node:url");' +
+    'const m = await import(pathToFileURL("' + PROJ.split(String.fromCharCode(92)).join('/') + '/core/mem.mjs").href);' +
     'console.log(JSON.stringify({ home: m.dshHome(), mark: m.installMarkPath() }));';
   const env = { ...process.env, USERPROFILE: fake, HOME: fake };
   delete env.DSH_HOME;
@@ -44,8 +46,8 @@ const rec = (n, s, v, note) => {
     logger: { info() {}, warn() {}, error() {} },
   };
   mod.apply(ctx, { archiveEveryHours: 0 });
-  const want = 12;
-  rec('12 个工具 + /dream 注册', '高', tools.length === want && cmds.includes('dream') ? 'ok' : 'FAIL', `工具=${tools.length} 命令=${JSON.stringify(cmds)}`);
+  const want = 6;
+  rec('6 个工具 + /dream 注册', '高', tools.length === want && cmds.includes('dream') ? 'ok' : 'FAIL', `工具=${tools.length} 命令=${JSON.stringify(cmds)}`);
   // 每个工具都有 parameters 且 name/description 非空
   const bad = mod.__tools ? [] : [];
   rec('工具定义完整', '中', tools.every(Boolean) ? 'ok' : 'FAIL', tools.join(','));

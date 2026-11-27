@@ -1,10 +1,11 @@
 // 第九轮：导入/打包往返、恢复快照、memo、topics、整目录被删
-import fs from 'node:fs';
+import fs from 'node:fs'
+import os from 'node:os';
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const PROJ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const BASE = 'C:/temp/chaos-run9';
+const BASE = path.join(os.tmpdir(), 'chaos-run9');
 fs.rmSync(BASE, { recursive: true, force: true });
 fs.mkdirSync(BASE, { recursive: true });
 const mem = await import(pathToFileURL(PROJ).href + '/core/mem.mjs');

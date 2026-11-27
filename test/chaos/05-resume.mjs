@@ -1,5 +1,6 @@
 // 破坏性测试 · 第五轮：CRLF 的 AGENTS/L2/L3、2000 个会话、doctor 逐项、两次 tick 并发、脚本副本升级
-import fs from 'node:fs';
+import fs from 'node:fs'
+import os from 'node:os';
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
@@ -8,7 +9,7 @@ const PROJ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const CLI = PROJ + '/core/mem.mjs';
 const mem = await import(pathToFileURL(CLI).href);
 
-const BASE = 'C:/temp/chaos-run5';
+const BASE = path.join(os.tmpdir(), 'chaos-run5');
 fs.rmSync(BASE, { recursive: true, force: true });
 fs.mkdirSync(BASE, { recursive: true });
 const results = [];
@@ -67,14 +68,14 @@ const CRLF = String.fromCharCode(13) + String.fromCharCode(10);
     ? null
     : null;
   const archive = await import(pathToFileURL(PROJ).href + '/core/archive.mjs');
-  let prev = archive.archiveSessions({ root, sessionsDir: sd, maxSessions: 200 });
+  let prev = archive.archiveSessions({ root, sessionsDir: sd, maxSessions: 200, all: true });
   const first = prev.remaining;
   let rounds = 1;
   while (prev.remaining > 0 && rounds < 40) {
-    prev = archive.archiveSessions({ root, sessionsDir: sd, maxSessions: 200 });
+    prev = archive.archiveSessions({ root, sessionsDir: sd, maxSessions: 200, all: true });
     rounds++;
   }
-  const st = archive.scanState({ root, sessionsDir: sd });
+  const st = archive.scanState({ root, sessionsDir: sd, all: true });
   const ms = Date.now() - t0;
   const verdict = first === 1800 && rounds === 10 && st.remaining === 0 ? 'ok' : 'FAIL';
   rec('2000 个会话续扫', '高', verdict, `第一轮 remaining=${first} → ${rounds} 轮后 remaining=${st.remaining}；${ms}ms`);

@@ -1,5 +1,6 @@
 // 破坏性测试 · 第二轮：换一批攻击面（权限、符号链接、巨型文件、坏标记、正则注入、并发 build、带空格的安装路径）
-import fs from 'node:fs';
+import fs from 'node:fs'
+import os from 'node:os';
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync, spawn } from 'node:child_process';
@@ -8,7 +9,7 @@ const PROJ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const MEM = pathToFileURL(PROJ).href + '/core/mem.mjs';
 const mem = await import(MEM);
 
-const BASE = 'C:/temp/chaos-run2';
+const BASE = path.join(os.tmpdir(), 'chaos-run2');
 fs.rmSync(BASE, { recursive: true, force: true });
 fs.mkdirSync(BASE, { recursive: true });
 const results = [];

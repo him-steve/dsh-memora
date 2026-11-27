@@ -122,7 +122,7 @@ ok('不再列出安装项', st.pendingSteps.length === 0, JSON.stringify(st.pend
 console.log('[9] 有记忆但缺状态文件：build 不催装')
 const noState = mkRoot('nostate')
 mem.init({ root: noState })
-fs.writeFileSync(path.join(noState, 'memory', 'L2_KNOWLEDGE.md'), '## 一、设备' + String.fromCharCode(10) + String.fromCharCode(10) + '- NAS：10.0.0.9' + String.fromCharCode(10), 'utf8')
+fs.writeFileSync(path.join(noState, 'memory', 'L2_KNOWLEDGE.md'), '## 一、设备' + String.fromCharCode(10) + String.fromCharCode(10) + '- NAS：192.0.2.9' + String.fromCharCode(10), 'utf8')
 fs.rmSync(path.join(noState, 'memory', '.onboarding.json'))
 mem.build({ root: noState })
 const agents9 = fs.readFileSync(path.join(noState, 'AGENTS.md'), 'utf8')

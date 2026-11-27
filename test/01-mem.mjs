@@ -6,7 +6,7 @@ import * as mem from '../core/mem.mjs'
 // 用临时 DSH_HOME：这台机器上跑测试不应该去读真实会话库（否则首启分流会去摆全量扫描提示）
 process.env.DSH_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'mem-home-'))
 
-const ROOT = 'C:/temp/memtest'
+const ROOT = path.join(os.tmpdir(), 'memtest')
 fs.rmSync(ROOT, { recursive: true, force: true })
 fs.mkdirSync(ROOT, { recursive: true })
 

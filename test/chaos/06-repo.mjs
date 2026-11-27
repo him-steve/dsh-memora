@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path'
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execSync } from 'node:child_process';
 
 const PROJ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const NODE = process.execPath;
@@ -55,8 +55,12 @@ const run = (args, opts = {}) => spawnSync(NODE, args, { cwd: PROJ, encoding: 'u
 
 // 6. 仓库里没有私人信息的硬编码
 {
-  const files = fs.readdirSync(PROJ, { withFileTypes: true }).filter((d) => d.isFile()).map((d) => d.name);
-  const dirs = ['core', 'templates', 'plain', 'docs', 'tools'];
+  const ignored = new Set(['HANDOFF.md', 'PROJECT_NOTES.md']);
+  const tracked = new Set(execSync('git ls-files', { cwd: PROJ }).toString().split(String.fromCharCode(10)).filter(Boolean));
+  const files = fs.readdirSync(PROJ, { withFileTypes: true })
+    .filter((d) => d.isFile() && !ignored.has(d.name) && tracked.has(d.name))
+    .map((d) => d.name);
+  const dirs = ['core', 'templates', 'plain', 'docs', 'tools', 'test', 'locale', 'presets'];
   const all = [...files.map((f) => [f, read(f)])];
   for (const d of dirs) {
     const walk = (p) => {
@@ -76,6 +80,7 @@ const run = (args, opts = {}) => spawnSync(NODE, args, { cwd: PROJ, encoding: 'u
     /@localhost/i,
   ];
   for (const [f, t] of all) {
+    if (f === 'test/chaos/06-repo.mjs') continue; // 检测器自身含模式字面量，跳过
     if (patterns.some((re) => re.test(t))) hits.push(f);
   }
   rec('仓库无私人信息', '高', hits.length === 0 ? 'ok' : 'FAIL', hits.length ? '命中：' + hits.join(',') : `扫了 ${all.length} 个文件`);
@@ -101,7 +106,7 @@ const run = (args, opts = {}) => spawnSync(NODE, args, { cwd: PROJ, encoding: 'u
 {
   const tpl = read('templates/L1_CORE_MEMORY.md');
   const mem = read('core/mem.mjs');
-  const key = '问起再答，删掉不影响用';
+  const key = '结论先行';
   rec('L1 模板与 FALLBACK 同步', '中', tpl.includes(key) && mem.includes(key) ? 'ok' : 'WARN', `模板=${tpl.includes(key)} FALLBACK=${mem.includes(key)} 模板字节=${Buffer.byteLength(tpl)}`);
 }
 

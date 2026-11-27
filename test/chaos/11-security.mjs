@@ -1,9 +1,10 @@
 // 第十一轮：导入路径穿越、围栏嵌套、文本里的 marker
-import fs from 'node:fs';
+import fs from 'node:fs'
+import os from 'node:os';
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const PROJ=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
-const BASE='C:/temp/chaos-run11'; fs.rmSync(BASE,{recursive:true,force:true}); fs.mkdirSync(BASE,{recursive:true});
+const BASE=path.join(os.tmpdir(), 'chaos-run11'); fs.rmSync(BASE,{recursive:true,force:true}); fs.mkdirSync(BASE,{recursive:true});
 process.env.DSH_HOME=path.join(BASE,'home');
 const mem=await import(pathToFileURL(PROJ).href+'/core/mem.mjs');
 const res=[]; const rec=(n,s,v,note)=>{res.push({n,v});console.log(`${v==='FAIL'?'FAIL':v==='WARN'?'WARN':' ok '} [${s}] ${n} — ${note}`)};
@@ -15,10 +16,10 @@ const root=path.join(BASE,'ws'); fs.mkdirSync(root,{recursive:true}); mem.init({
   fs.writeFileSync(pack,[
     '# 包','','<!-- file: ../../evil.md -->','','````text','坏东西','````','',
     '<!-- file: memory/ok.md -->','','````text','好东西','````','',
-    '<!-- file: C:/temp/abs-evil.md -->','','````text','绝对路径','````',''
+    '<!-- file: ../abs-evil.md -->','','````text','绝对路径','````',''
   ].join('\n'),'utf8');
   const r=mem.importPack({root,from:pack});
-  const escaped=fs.existsSync(path.join(BASE,'evil.md'))||fs.existsSync('C:/temp/abs-evil.md');
+  const escaped=fs.existsSync(path.join(BASE,'evil.md'))||fs.existsSync(path.join(os.tmpdir(),'abs-evil.md'));
   const ok=!escaped && r.files.every(f=>f.startsWith('memory/'));
   rec('导入时路径穿越被拦', '高', ok?'ok':'FAIL', `写入=${JSON.stringify(r.files)} 逃逸=${escaped}`);
 }

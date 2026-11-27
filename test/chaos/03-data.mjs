@@ -9,7 +9,7 @@ const PROJ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const mem = await import(pathToFileURL(PROJ).href + '/core/mem.mjs');
 const archive = await import(pathToFileURL(PROJ).href + '/core/archive.mjs');
 
-const BASE = 'C:/temp/chaos-run3';
+const BASE = path.join(os.tmpdir(), 'chaos-run3');
 // 上一轮留下的 junction 要先按链接删（rmSync 会顺着链接把目标清掉，留下断链）
 try { spawnSync('cmd', ['/c', 'rmdir', '/s', '/q', BASE.split('/').join(String.fromCharCode(92))]); } catch {}
 fs.rmSync(BASE, { recursive: true, force: true });
@@ -61,7 +61,7 @@ function fresh(tag) {
     let note = '';
     let verdict = 'ok';
     try {
-      const r = archive.archiveSessions({ root, sessionsDir: path.join(home, 'sessions'), maxSessions: 5 });
+      const r = archive.archiveSessions({ root, sessionsDir: path.join(home, 'sessions'), maxSessions: 5, all: true });
       const rawDir = path.join(root, 'memory', 'L3_RAW');
       const files = fs.readdirSync(rawDir).filter((f) => f.endsWith('.md'));
       const body = files.length ? fs.readFileSync(path.join(rawDir, files[0]), 'utf8') : '';
@@ -104,7 +104,7 @@ function fresh(tag) {
   let note = '';
   let verdict = 'ok';
   try {
-    const r = archive.archiveSessions({ root, sessionsDir: path.join(home, 'sessions'), maxSessions: 5 });
+    const r = archive.archiveSessions({ root, sessionsDir: path.join(home, 'sessions'), maxSessions: 5, all: true });
     note = `total=${r.total} skipped=${r.skipped} remaining=${r.remaining}`;
     verdict = r.remaining === 0 ? 'ok' : 'WARN';
   } catch (e) {
@@ -126,7 +126,7 @@ function fresh(tag) {
   let note = '';
   let verdict = 'ok';
   try {
-    const r = archive.archiveSessions({ root, sessionsDir: path.join(home, 'sessions'), maxSessions: 5 });
+    const r = archive.archiveSessions({ root, sessionsDir: path.join(home, 'sessions'), maxSessions: 5, all: true });
     const ms = Date.now() - t0;
     verdict = ms < 15000 ? 'ok' : 'WARN';
     note = `10MB 单行：${ms}ms total=${r.total}`;

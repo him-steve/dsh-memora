@@ -1,12 +1,13 @@
 // 第八轮：Linux/mac 脚本、中文按字节算预算、归档与提交并发、只读 AGENTS.md、坏的 .last-dream
-import fs from 'node:fs';
+import fs from 'node:fs'
+import os from 'node:os';
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 
 const PROJ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const NODE = process.execPath;
-const BASE = 'C:/temp/chaos-run8';
+const BASE = path.join(os.tmpdir(), 'chaos-run8');
 fs.rmSync(BASE, { recursive: true, force: true });
 fs.mkdirSync(BASE, { recursive: true });
 const mem = await import(pathToFileURL(PROJ).href + '/core/mem.mjs');

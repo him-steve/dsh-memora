@@ -5,7 +5,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const PROJ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const BASE = 'C:/temp/chaos-run10';
+const BASE = path.join(os.tmpdir(), 'chaos-run10');
 fs.rmSync(BASE, { recursive: true, force: true });
 fs.mkdirSync(BASE, { recursive: true });
 process.env.DSH_HOME = path.join(BASE, 'home');
@@ -17,7 +17,7 @@ const rec = (n, s, v, note) => {
   console.log(`${v === 'FAIL' ? 'FAIL' : v === 'WARN' ? 'WARN' : ' ok '} [${s}] ${n} — ${note}`);
 };
 
-// 1. 只读解析这台机器的真实会话（原文只写进 C:/temp）
+// 1. 只读解析这台机器的真实会话（原文只写进系统临时目录）
 {
   const realHome = process.env.DSH_HOME_REAL || path.join(os.homedir(), '.dsh');
   const sd = path.join(realHome, 'sessions');

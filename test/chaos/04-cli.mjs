@@ -9,7 +9,7 @@ const PROJ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const CLI = PROJ + '/core/mem.mjs';
 const mem = await import(pathToFileURL(CLI).href);
 
-const BASE = 'C:/temp/chaos-run4';
+const BASE = path.join(os.tmpdir(), 'chaos-run4');
 fs.rmSync(BASE, { recursive: true, force: true });
 fs.mkdirSync(BASE, { recursive: true });
 const results = [];

@@ -19,7 +19,7 @@ function ok(name, cond, detail) {
 }
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mem-tick-'))
-process.env.DSH_HOME = 'C:/temp/nowhere-home'
+process.env.DSH_HOME = path.join(os.tmpdir(), 'nowhere-home')
 mem.init({ root })
 
 console.log('\n[tick 脚本]')
@@ -34,12 +34,12 @@ const cmd = fs.readFileSync(t.cmd, 'utf8')
 ok('cmd 有运行时（node 或 ELECTRON_RUN_AS_NODE）', /node "|ELECTRON_RUN_AS_NODE=1/.test(cmd), cmd)
 const envJson = path.join(root, 'memory', 'scripts', 'env.json')
 const envText = fs.existsSync(envJson) ? fs.readFileSync(envJson, 'utf8') : ''
-ok('DSH_HOME 写进 env.json（cmd 保持纯 ASCII）', envText.includes('C:/temp/nowhere-home'), envText)
+ok('DSH_HOME 写进 env.json（cmd 保持纯 ASCII）', (() => { try { return JSON.parse(envText).dshHome === path.join(os.tmpdir(), 'nowhere-home') } catch (e) { return false } })(), envText)
 ok('cmd 追加日志不覆盖', cmd.includes('>>'), cmd)
 
 const sh = fs.readFileSync(t.sh, 'utf8')
 ok('sh 有运行时', /node "|ELECTRON_RUN_AS_NODE=1/.test(sh), sh)
-ok('sh 写死 DSH_HOME', sh.includes('DSH_HOME="C:/temp/nowhere-home"'), sh)
+ok('sh 写死 DSH_HOME', sh.includes('DSH_HOME="' + path.join(os.tmpdir(), 'nowhere-home') + '"'), sh)
 
 console.log('\n[副本跟着升级]')
 const copy = path.join(root, 'memory', 'scripts', 'mem.mjs')
