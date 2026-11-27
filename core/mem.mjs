@@ -43,6 +43,7 @@ export const FILES = {
   topics: 'TOPICS.md',
   dream: '.last-dream',
   onboarding: '.onboarding.json',
+  recallMap: 'recall_map.json',
   gitignore: '.gitignore',
   script: path.join('scripts', 'mem.mjs'),
 }
@@ -196,9 +197,20 @@ const FALLBACK = {
   '.gitignore': '# 默认不把记忆纳入版本控制。要私有备份，删掉下面几行。\n*\n!.gitignore\n',
 }
 
+const DEFAULT_RECALL_MAP = JSON.stringify(
+  {
+    _说明: '同义词钩子：一组里的词互为别名，命中任意一个就整组一起搜。只放稳定、不会变的名字，过期的组删掉。',
+    _例子: ['PVE', 'proxmox', '宿主机'],
+  },
+  null,
+  2,
+) + String.fromCharCode(10)
+
 function tpl(cfg, name) {
   const fromDisk = templatePath(cfg, name)
-  return fromDisk !== null ? fromDisk : FALLBACK[name] ?? ''
+  if (fromDisk !== null) return fromDisk
+  if (name === 'recall_map.json') return DEFAULT_RECALL_MAP
+  return FALLBACK[name] ?? ''
 }
 
 // ── status ──────────────────────────────────────────────────────────
@@ -772,6 +784,7 @@ export function init({ root, cfg = {} } = {}) {
     [FILES.buffer, null],
     [FILES.gitignore, '.gitignore'],
     [FILES.topics, 'TOPICS.md'],
+    [FILES.recallMap, 'recall_map.json'],
   ]
   for (const [name, tplName] of files) {
     const file = p(dir, name)
@@ -905,6 +918,19 @@ export function append({ root, cfg = {}, text, layer = 'buffer', tag = '' } = {}
  * 搜 L2 + L3 + topics 的正文。默认不碰 L3_RAW（那是原文，量大且少用）。
  * 返回 { hits: [{ file, line, text }], scanned: [...], topics: [...] }
  */
+function readRecallMap(dir) {
+  const t = readIfExists(p(dir, FILES.recallMap))
+  if (!t) return {}
+  try {
+    const o = JSON.parse(t)
+    return o && typeof o === 'object' ? o : {}
+  } catch {
+    return {}
+  }
+}
+
+export const RECALL_HELP = 'memory/recall_map.json：一组词互为别名，命中任意一个就把整组拿去搜（只放稳定、不会变的名字）。'
+
 export function recall({ root, cfg = {}, query = '', limit = 40, includeRaw = false } = {}) {
   const dir = memDir(root, cfg)
   const q = String(query || '').trim()
@@ -933,6 +959,16 @@ export function recall({ root, cfg = {}, query = '', limit = 40, includeRaw = fa
     if (!terms.includes(t)) terms.push(t)
   }
   if (!terms.length) terms.push(needle)
+
+  // 同义词钩子（memory/recall_map.json）：一组词互为别名，命中任意一个就整组当探针。
+  // 没有它，「我那台 pve 咋了」搜不到只写了 192.0.2.10 的那行。
+  for (const [head, group] of Object.entries(readRecallMap(dir))) {
+    if (String(head).startsWith('_')) continue
+    const words = [head, ...(Array.isArray(group) ? group : [])].map((x) => String(x).toLowerCase()).filter(Boolean)
+    if (!words.length) continue
+    if (!words.some((w) => needle.includes(w) || terms.includes(w))) continue
+    for (const w of words) if (!terms.includes(w)) terms.push(w)
+  }
 
   // 长中文词补 2-gram：我那台打印机 → 我那/那台/台打/打印/印机
   const probes = new Set(terms)
