@@ -74,7 +74,7 @@ const run = (args, opts = {}) => spawnSync(NODE, args, { cwd: PROJ, encoding: 'u
   }
   const hits = [];
   const patterns = [
-    /ghp_[A-Za-z0-9]{30,}/,          // GitHub token
+    new RegExp('gh' + 'p_[A-Za-z0-9]{30,}'),  // GitHub token（拆开写，避免本文件自身被扫出字面量）
     /(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}/, // 内网地址
     /C:[\/](?:Users|temp)/i,        // 本机绝对路径
     /@localhost/i,
