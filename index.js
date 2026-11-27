@@ -131,6 +131,18 @@ const initTool = defineTool({
     if (!root) return fail(NO_ROOT)
     const r = mem.init({ root })
     const onb = r.onboarding || {}
+    if (r.mode === 'adopt') {
+      const ex = r.existing || {}
+      return [
+        '这个工作区已经有记忆了，不初始化，只接管。',
+        `接入：L1 ${ex.l1Bytes || 0} 字节、L2 ${ex.l2Facts || 0} 条事实、L3 ${ex.l3Sections || 0} 段历史、L3_RAW ${ex.rawFiles || 0} 篇原文。`,
+        '一个文件都没动：没建模板、没往 AGENTS.md 写东西、没摆全量扫描提示。',
+        '',
+        '现在就能用：memory_recall 查、memory_append 记、memory_triage 做梦。',
+        '要把它接进 AGENTS.md（模型每轮都读到）：先问用户，同意后 memory_build({ allowAppend: true })。',
+        '想补快照 / 自检 / 定时脚本：memory_onboarding({ action: "status" }) 看缺什么，setup 一次做完（同样先问）。',
+      ].join(String.fromCharCode(10))
+    }
     const onbScanNeeded = !!onb.pending && !onb.scanDone
     if (scope === 'both') {
       try {
@@ -145,12 +157,14 @@ const initTool = defineTool({
       out.push(`AGENTS.md 已写入（${r.agents.file}），下个会话生效。`)
     } else if (r.agents.action === 'appended') {
       out.push('AGENTS.md 原来就有，已把记忆段追加到末尾（别的内容一个字没动，旧版备份在 memory/applied/）。')
+    } else if (r.agents.action === 'needs-permission') {
+      out.push('AGENTS.md 已经存在、里面没有记忆段。没往里写——那是改用户自己的文件，得先问过他。')
+      out.push('他同意后：memory_build({ allowAppend: true })。不同意就照常用，只是模型不会自动读到记忆入口（memory_recall 照样能用）。')
     } else if (r.agents.action === 'replaced') {
       out.push('AGENTS.md 里的记忆段已按 L1 重新生成，其余内容没动。')
     } else if (r.agents.action === 'unchanged') {
       out.push('AGENTS.md 里的记忆段跟 L1 一致，没动。')
-    } else if (r.agents.action === 'stale') {
-      out.push('AGENTS.md 里的记忆段跟 L1 已经不一样了（有人手改过）。没动它——要同步就跑 memory_build，要保留手改就继续手改。')
+    } else if (r.agents.action === 'stale') {      out.push('AGENTS.md 里的记忆段跟 L1 已经不一样了（有人手改过）。没动它——要同步就跑 memory_build，要保留手改就继续手改。')
     } else if (r.agents.action === 'error') {
       out.push(`AGENTS.md 没写成：${r.agents.message}。手工把 memory/L1_CORE_MEMORY.md 贴进 AGENTS.md 也行。`)
     }
@@ -204,16 +218,31 @@ const buildTool = defineTool({
   parameters: {
     root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
     scope: { type: 'string', description: 'workspace（默认）/ global' },
+    allowAppend: {
+      type: 'boolean',
+      description:
+        'AGENTS.md 已存在但没有记忆段时，是否允许在末尾追加。默认 false——那等于改用户自己的文件，要先问过他。',
+      output: false,
+    },
   },
   async execute(args, exec) {
     const scope = String(args && args.scope ? args.scope : 'workspace').toLowerCase()
+    const allowAppend = args && args.allowAppend === true
     if (scope === 'global') {
-      const g = mem.build({ scope: 'global' })
+      const g = mem.build({ scope: 'global', allowAppend: true })
       return `全局 AGENTS.md 已同步（${g.file}），记忆段 ${g.bytes} 字节。`
     }
     const root = resolveRoot(args, exec)
     if (!root) return fail(NO_ROOT)
-    const r = mem.build({ root })
+    const r = mem.build({ root, allowAppend })
+    if (r.action === 'needs-permission') {
+      return [
+        '没写。这个工作区的 AGENTS.md 已经有内容，而且里面没有记忆段。',
+        '往里追加等于改动用户自己的文件，得先问过他。',
+        '他同意之后，跑 memory_build({ allowAppend: true })；或者让他自己把那一段复制进去。',
+        `记忆段正文 ${r.bytes} 字节，在 memory/L1_CORE_MEMORY.md。`,
+      ].join(String.fromCharCode(10))
+    }
     const map = {
       created: 'AGENTS.md 新建了',
       appended: '已追加到 AGENTS.md 末尾（原文没动）',

@@ -644,7 +644,7 @@ export function writeTickScript({ root, cfg = {} } = {}) {
  * 没有 AGENTS.md → 建；有但我们没管过 → 追加一段（先备份）；
  * 有 marker → 原位替换那一段，用户别的内容一个字不动。
  */
-export function build({ root, cfg = {}, scope = 'workspace', live = null } = {}) {
+export function build({ root, cfg = {}, scope = 'workspace', live = null, allowAppend = false } = {}) {
   const global = scope === 'global'
   const dir = global ? globalMemDir(cfg) : memDir(root, cfg)
   const l1 = readIfExists(p(dir, FILES.l1))
@@ -686,6 +686,20 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null } = {})
     next = block + LF_LINE
     action = 'replaced'
   } else {
+    // AGENTS.md 已经有别人的内容（用户自己的、别的插件写的）：不替人做主。
+    // 想接进来得显式 allowAppend=true（memory_build 的 allowAppend / 用户点头后）。
+    if (!allowAppend) {
+      return {
+        ok: true,
+        action: 'needs-permission',
+        file,
+        bytes: byteLen(block),
+        scope,
+        message:
+          'AGENTS.md 已存在、里面没有记忆段。直接追加会改动用户自己的文件，所以没写。' +
+          '要接进来：确认后调 memory_build({ allowAppend: true })，或让用户自己把那一段复制进去。',
+      }
+    }
     next = cur.trimEnd() + LF_LINE + LF_LINE + block + LF_LINE
     action = 'appended'
   }
@@ -712,7 +726,7 @@ export function initGlobal({ cfg = {} } = {}) {
     fs.writeFileSync(l1File, t, 'utf8')
     created.push(FILES.l1)
   }
-  const agents = build({ cfg, scope: 'global' })
+  const agents = build({ cfg, scope: 'global', allowAppend: true })
   return { dir, created, agents, file: agents.file }
 }
 
@@ -1045,6 +1059,27 @@ function hasL3Entries(text) {
   return splitLines(text).some((l) => /^##\s+\d{4}-\d{2}-\d{2}/.test(l.trim()))
 }
 
+/**
+ * 这个工作区是不是已经有记忆了（用户自己的、或者上一版插件建的）。
+ * 有的话，「初始化」不该发生——只该接管：不动文件、不摆扫描提示、不往 AGENTS.md 里塞东西。
+ * 判据用文件证据，不看时间：L1 存在，且 L2 有事实 / L3 有段 / L3_RAW 有原文，任一即可。
+ */
+export function detectExistingMemory({ root, cfg = {} } = {}) {
+  const dir = memDir(root, cfg)
+  const l1 = readIfExists(p(dir, FILES.l1))
+  if (l1 === null || l1.trim() === '') return { existing: false }
+  const l2 = countL2Facts(readIfExists(p(dir, FILES.l2)) ?? '')
+  const l3 = hasL3Entries(readIfExists(p(dir, FILES.l3)) ?? '') ? 1 : 0
+  let raw = 0
+  try {
+    raw = fs.readdirSync(p(dir, DIRS.raw)).filter((f) => /\.(md|txt)$/i.test(f)).length
+  } catch {
+    raw = 0
+  }
+  const existing = l2 > 0 || l3 > 0 || raw > 0
+  return { existing, l1Bytes: byteLen(l1), l2Facts: l2, l3Sections: l3, rawFiles: raw }
+}
+
 /** 把 core/mem.mjs 与 core/archive.mjs 复制进 memory/scripts/。
  *  内容一样就 skipped，不一样就覆盖（updated）——升级插件后副本不能留着老代码。 */
 export function installScripts(dir) {
@@ -1130,6 +1165,35 @@ export function init({ root, cfg = {} } = {}) {
   const dir = memDir(root, cfg)
   const created = []
   const skipped = []
+
+  // 已经有记忆（用户自己的、或旧版插件建的）→ 只接管，不初始化。
+  // 不建文件、不塞脚本、不往 AGENTS.md 追加、不摆全量扫描提示——母体不需要被改造。
+  const existing = detectExistingMemory({ root, cfg })
+  if (existing.existing) {
+    if (!readOnboarding(dir)) {
+      writeOnboarding(dir, {
+        fullScan: 'done',
+        scanNeeded: false,
+        adopted: true,
+        startedAt: new Date().toISOString(),
+        doneAt: new Date().toISOString(),
+        remaining: null,
+        steps: { scan: 'skipped', backup: 'skipped', doctor: 'skipped', tick: 'skipped' },
+      })
+    }
+    markInstalled({ adopted: true })
+    return {
+      ok: true,
+      dir,
+      mode: 'adopt',
+      created,
+      skipped,
+      agents: { action: 'kept', file: path.join(requireRoot(root), 'AGENTS.md') },
+      existing,
+      fresh: false,
+      onboarding: onboardingState({ root, cfg }),
+    }
+  }
 
   fs.mkdirSync(dir, { recursive: true })
   for (const d of [DIRS.raw, DIRS.applied, DIRS.topics, DIRS.scripts]) {
