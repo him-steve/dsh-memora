@@ -1,4 +1,4 @@
-# dsh-memory-layers
+# dsh-memory-five
 
 给 AI 加一套分层记忆：每轮只占几百 token 知道你是谁，剩下的存在磁盘上，用到再翻。
 
@@ -52,27 +52,31 @@
 
 ## 装
 
-三种方式挑一个。注意 `plugin_manager` 是 AI 的工具名，不是终端命令，别往 shell 里敲。
+三种装法，任挑一个。注意 `plugin_manager` 是 AI 的工具名、`dsh plugin` 是终端命令，别混。
 
-**1. 界面里加（最省事）**
+**1. 丢给 AI 一句链接（最省事）**
 
-DSH 的「插件」面板 → 添加 → 填仓库地址或本地目录。
+在 DSH 任意会话里说：
 
-**2. 对话里让 AI 装**
+> 用 plugin_manager 的 install_bundle 装 `github:steve/dsh-memory-five`
 
-把仓库拷到本机，然后说：
+底层就是 `pnpm add`，所以三种写法都认：`github:用户名/仓库`、`https://github.com/用户名/仓库`、本地绝对路径（本地建议加 `link:`）。装完重启 DSH。
 
-> 用 plugin_manager 的 install_bundle 安装 `D:\path\to\dsh-memory-layers`
+**2. 界面里加**
 
-**3. 命令行（仅 Web profile）**
+DSH 的「插件」面板 → 添加 → 填仓库地址。
+
+**3. 命令行**
 
 ```bash
-dsh plugin --profile web add "link:D:/path/to/dsh-memory-layers"
+dsh plugin --profile web add github:steve/dsh-memory-five
 ```
 
-`dsh plugin` 会把参数转发给该 profile 目录里的 pnpm，本质是 `pnpm add`，本地目录用 `link:` 最稳。装完要重启。
+profile 名换成你自己的（桌面端一般是 `desktop`），这条命令会把参数转给该 profile 目录里的 pnpm。装完重启。
 
-> 这条我没实测过，写文档时用的是第 2 种。桌面端建议直接用第 1 种。
+**4. 插件市场**
+
+市场收录之后可以直接搜「记忆」点安装。市场卡片上的安装命令是从这份 README 里抓出来的，所以上面这几行不是给人看的装饰，它就是卡片显示的内容。
 
 装完对 AI 说一句「初始化记忆」，它会跑 `memory_init`，并在你的工作区建出：
 
