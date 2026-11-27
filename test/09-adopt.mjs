@@ -118,6 +118,18 @@ const st = mem.onboardingState({ root: legacy })
 ok('pending = false', st.pending === false, JSON.stringify(st.pendingSteps))
 ok('不再列出安装项', st.pendingSteps.length === 0, JSON.stringify(st.pendingSteps))
 
+
+console.log('[9] 有记忆但缺状态文件：build 不催装')
+const noState = mkRoot('nostate')
+mem.init({ root: noState })
+fs.writeFileSync(path.join(noState, 'memory', 'L2_KNOWLEDGE.md'), '## 一、设备' + String.fromCharCode(10) + String.fromCharCode(10) + '- NAS：10.0.0.9' + String.fromCharCode(10), 'utf8')
+fs.rmSync(path.join(noState, 'memory', '.onboarding.json'))
+mem.build({ root: noState })
+const agents9 = fs.readFileSync(path.join(noState, 'AGENTS.md'), 'utf8')
+const st9 = mem.onboardingState({ root: noState })
+ok('AGENTS.md 里没有首启提示', !/记忆还差几步安装|记忆还没装完|首启未完成/.test(agents9))
+ok('状态按已接管记', st9.pending === false && st9.adopted === true, JSON.stringify({ p: st9.pending, a: st9.adopted }))
+
 console.log('')
 console.log('结果：' + pass + ' 通过，' + fail + ' 失败')
 process.exit(fail ? 1 : 0)
