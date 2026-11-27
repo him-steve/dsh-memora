@@ -203,12 +203,19 @@ export function saveLedger(memDir, led) {
  * 增量归档：只把 seq > 台账记录的部分追加进 L3_RAW/<日期>-<短id>.md。
  * 返回 { files: [...新增/更新的], skipped, total }
  */
-export function archiveSessions({ root, sessionsDir, maxSessions = 200 }) {
+export function archiveSessions({ root, sessionsDir, maxSessions = 200, all: allWorkspaces = false }) {
+  // 方案 A：默认只扫当前工作区。跨工作区必须显式 all:true——
+  // 否则别人的项目对话会被导进这个工作区的 L3_RAW。
+  let own = null
+  if (!allWorkspaces) {
+    own = workspaceSessionsDir(sessionsDir, root)
+    if (!own) return { files: [], skipped: 0, total: 0, ledger: 0, remaining: 0, scope: 'workspace', found: false }
+  }
   const memDir = path.join(root, 'memory')
   const rawDir = path.join(memDir, 'L3_RAW')
   fs.mkdirSync(rawDir, { recursive: true })
   const led = loadLedger(memDir)
-  const all = listSessionFiles(sessionsDir) // 已按 mtime 倒序
+  const all = listSessionFiles(sessionsDir, own) // 已按 mtime 倒序
   const changed = []
   const nowIso = new Date().toISOString()
   let skipped = 0
@@ -271,31 +278,71 @@ export function archiveSessions({ root, sessionsDir, maxSessions = 200 }) {
     const e = led.sessions[it.dirId]
     return !(e && e.archivedAt)
   }).length
-  return { files: changed, skipped, total: all.length, ledger: Object.keys(led.sessions).length, remaining }
+  return { files: changed, skipped, total: all.length, ledger: Object.keys(led.sessions).length, remaining, scope: allWorkspaces ? 'all' : 'workspace', found: true }
 }
 
 /** 只数还剩多少会话没扫（读目录 + 台账，不解压，给首启引导核对用） */
-export function scanState({ root, sessionsDir }) {
+export function scanState({ root, sessionsDir, all: allWorkspaces = false }) {
   const led = loadLedger(path.join(root, 'memory'))
-  const all = listSessionFiles(sessionsDir)
+  let own = null
+  if (!allWorkspaces) {
+    own = workspaceSessionsDir(sessionsDir, root)
+    if (!own) return { total: 0, remaining: 0, ledger: Object.keys(led.sessions).length, scope: 'workspace', found: false }
+  }
+  const all = listSessionFiles(sessionsDir, own)
   const remaining = all.filter((it) => {
     const e = led.sessions[it.dirId]
     return !(e && e.archivedAt)
   }).length
-  return { total: all.length, remaining, ledger: Object.keys(led.sessions).length }
+  return { total: all.length, remaining, ledger: Object.keys(led.sessions).length, scope: allWorkspaces ? 'all' : 'workspace', found: true }
+}
+
+/**
+ * DSH 把每个工作区编码成一个目录名：`C:\Users\me\ws` -> `--C-Users-me-ws--`
+ * （盘符和分隔符都换成 `-`，两头各包一对 `-`）。
+ * 默认只扫当前工作区，跨工作区要显式 all:true。
+ */
+export function encodeWorkspace(root) {
+  const norm = String(root || '').replace(/[\/]+$/, '')
+  // 盘符冒号和两种斜杠都按 DSH 的规矩换成短横线
+  return '--' + norm.replace(/[\\/:]/g, '-') + '--'
+}
+
+/** 找到某个工作区自己的会话目录；找不到返回 null（宁可不扫，也不误扫别人的） */
+export function workspaceSessionsDir(sessionsDir, root) {
+  if (!sessionsDir || !root) return null
+  const want = encodeWorkspace(root)
+  const direct = path.join(sessionsDir, want)
+  if (fs.existsSync(direct)) return direct
+  let dirs = []
+  try {
+    dirs = fs.readdirSync(sessionsDir, { withFileTypes: true }).filter((e) => e.isDirectory())
+  } catch {
+    return null
+  }
+  for (const d of dirs) {
+    const name = String(d.name)
+    if (name.replace(/^-+|-+$/g, '') === want.replace(/^-+|-+$/g, '')) return path.join(sessionsDir, name)
+  }
+  return null
 }
 
 /** 扫 sessions 根目录，返回所有会话文件 */
-export function listSessionFiles(sessionsDir) {
+export function listSessionFiles(sessionsDir, onlyWorkspace = null) {
   const out = []
   let workspaces = []
-  try {
-    workspaces = fs.readdirSync(sessionsDir, { withFileTypes: true }).filter((e) => e.isDirectory())
-  } catch {
-    return out
+  if (onlyWorkspace) {
+    // 方案 A：只扫当前工作区时，sessionsDir 就是那个 --ws-- 目录本身
+    workspaces = [{ name: path.basename(onlyWorkspace) }]
+  } else {
+    try {
+      workspaces = fs.readdirSync(sessionsDir, { withFileTypes: true }).filter((e) => e.isDirectory())
+    } catch {
+      return out
+    }
   }
   for (const ws of workspaces) {
-    const wsDir = path.join(sessionsDir, ws.name)
+    const wsDir = onlyWorkspace || path.join(sessionsDir, ws.name)
     let ids = []
     try {
       ids = fs.readdirSync(wsDir, { withFileTypes: true }).filter((e) => e.isDirectory())

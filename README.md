@@ -63,11 +63,11 @@
 |---|---|
 | 全局 L1 | `$DSH_HOME/memory/L1_CORE_MEMORY.md`（`DSH_HOME` 没设就是 `~/.dsh`） |
 | 镜像 | `$DSH_HOME/AGENTS.md` |
-| 开关 | `memory_init --scope global`（只建全局）；`--scope both`（两边一起） |
+| 开关 | `memory_admin（action: init） --scope global`（只建全局）；`--scope both`（两边一起） |
 
 - 全局只放「换个工作区也成立」的东西：我是谁、说话什么调子、跨工作区红线。设备、路径、项目细节留在工作区——它们本来就只在一个项目里成立。
 - 两个 `AGENTS.md` 都会被 DSH 注入，全局的在前、当前工作区的在后。真冲突了，更具体的那份（工作区）说了算，这是 DSH 自己的优先级规则。
-- 改全局 L1 一样要同步：改完跑 `memory_build --scope global`。`memory_status` 会告诉你全局层建没建、跟 `AGENTS.md` 对不对得上（`synced: false` 就是没同步）。
+- 改全局 L1 一样要同步：改完跑 `memory_admin（action: build） --scope global`。`memory_status` 会告诉你全局层建没建、跟 `AGENTS.md` 对不对得上（`synced: false` 就是没同步）。
 
 ## 两个版本：插件版 与 文件版
 
@@ -110,7 +110,7 @@ profile 名换成你自己的（桌面端一般是 `desktop`），这条命令�
 
 市场收录之后可以直接搜「记忆」点安装。市场卡片上的安装命令是从这份 README 里抓出来的，所以上面这几行不是给人看的装饰，它就是卡片显示的内容。
 
-装完对 AI 说一句「初始化记忆」，它会跑 `memory_init`，并在你的工作区建出：
+装完对 AI 说一句「初始化记忆」，它会跑 `memory_admin（action: init）`，并在你的工作区建出：
 
 ```
 memory/
@@ -128,11 +128,11 @@ memory/
 AGENTS.md               一段带版本号的记忆导航
 ```
 
-如果你机器上已经有 `AGENTS.md`、`CLAUDE.md`、`.cursorrules` 这类旧笔记，`memory_import` 能读进来，按分层分拣，不用重新交代一遍。
+如果你机器上已经有 `AGENTS.md`、`CLAUDE.md`、`.cursorrules` 这类旧笔记，`memory_admin（action: import）` 能读进来，按分层分拣，不用重新交代一遍。
 
-手上如果是一个 `memora-pack-*.md` 记忆包（面板「打包」或 `memory_export` 生成的），`memory_import({ from: "那份文件" })` 会按包里的 `<!-- file: memory/… -->` 段原样写回，导之前先给现有记忆打快照。
+手上如果是一个 `memora-pack-*.md` 记忆包（面板「打包」或 `memory_admin（action: export）` 生成的），`memory_admin({action:"import", from: "那份文件"})` 会按包里的 `<!-- file: memory/… -->` 段原样写回，导之前先给现有记忆打快照。
 
-如果是全新记忆，`memory_init` 会顺带给你一段「第一天该问什么」，让 AI 先问清楚称呼、底线、常用设备，再动手写。
+如果是全新记忆，`memory_admin（action: init）` 会顺带给你一段「第一天该问什么」，让 AI 先问清楚称呼、底线、常用设备，再动手写。
 
 ## 用
 
@@ -144,6 +144,21 @@ AGENTS.md               一段带版本号的记忆导航
 
 做梦必须由模型做：归纳是语义判断，插件不会调 LLM。插件只管备料和落盘。
 
+## 工具：6 个
+
+五个常驻，管理类收进一个开关：
+
+| 工具 | 干什么 |
+| --- | --- |
+| `memory_status` | 体检：各层体量、缓冲条数、上次做梦、首启进度 |
+| `memory_append` | 记一条，默认进缓冲 |
+| `memory_recall` | 全文检索（L2/L3/topics/原文），返回 `文件:行号 内容` |
+| `memory_triage` | 备料：把缓冲和未提炼的原文摆出来 |
+| `memory_triage_commit` | 落盘：归纳结果写进 L2/L3，清缓冲，写台账 |
+| `memory_admin({action})` | 其余全部：`init` / `build` / `archive` / `export` / `import` / `restore` / `onboarding-status|setup|tick|skip|done|reset` |
+
+为什么合并：工具定义每轮都随请求发一遍。12 个分开时 schema 实测 8,872 字节（约 2.2–2.7K token），比 L1 那 1,800 字节还贵三倍多；合并成 6 个，省下的就是每轮的固定开销。
+
 ## 第一次用：一次装好，断了能补
 
 初始化时它先看一眼这台机器：**以前聊过没有**。
@@ -151,38 +166,41 @@ AGENTS.md               一段带版本号的记忆导航
 - **新工作区**（没有旧对话）——全量扫描对它是纯浪费。跳过，初始化当场把快照、自检、定时脚本装好，直接可用。之后按正常作息做梦（7 天一次，或缓冲满 20 条）就行。
 - **这台机器上已经有旧对话**（超过 3 个 24 小时前的会话）——那才需要全量扫描，否则记忆只能记住「从今天起」的事。
 
-需要扫描时，`AGENTS.md` 的记忆段顶上会挂一条清单式提示，**每轮都在**，优先级高于你眼下让它做的别的事（除非你说「先别扫，我要救火」）：
+需要扫描时，`AGENTS.md` 的记忆段顶上会挂一条清单式提示，**每轮都在**，但它不抢你正在做的事：
 
 ```
-## ⛔ 首启未完成：先把这套记忆装好
-  ⏳ 全量扫描历史对话
-  ⏳ 打一份记忆快照
-  ⏳ 跑一遍自检
-  ⏳ 生成定时导出脚本
+## ⏳ 记忆还没装完
+（台账里还有没扫完的会话）
+- ⏳ 全量扫描历史对话 —— …
+- ⏳ 打一份记忆快照 —— …
+- ⏳ 跑一遍自检 —— …
+- ⏳ 生成定时导出脚本 —— …
 ```
 
-它只在四步都做完后才消失。不用你发指令，模型自己按顺序做（第一轮就开工，只先跟你报一句代价）：
+它只在四步都做完后才消失。**提法**：模型先办完你这一轮的事，再顺口说明还差什么、大概多少个会话、大致多少 token，问你「要不要现在开始」；你说以后再说，它就记一句「首启推迟」，下一轮同样方式再问一遍。
 
 | 步骤 | 调用 | 作用 |
 | --- | --- | --- |
-| ① 扫描 | `memory_archive({ all: true })` 反复调到「还没扫过」归零 | 把 `~/.dsh/sessions` 的历史会话解成 `memory/L3_RAW/` 原文 |
+| ① 扫描 | `memory_admin({action:"archive"})` 反复调到「还没扫过」归零 | 把本工作区的历史会话解成 `memory/L3_RAW/` 原文（要跨工作区扫才加 `all: true`） |
 | ② 提炼 | 循环 `memory_triage` / `memory_triage_commit`，一批 8 篇 | 原文归纳进 L2（事实）和 L3（历史决策） |
-| ③ 安装 | `memory_onboarding({ action: 'setup' })` | 一次做完**快照**（`memory_backups/<时间戳>/`）、**自检**（十来项 PASS/FAIL）、**定时脚本**（`memory/scripts/tick.cmd` / `tick.sh`） |
-| ④ 收尾 | `memory_onboarding({ action: 'done' })` | 核对全部归零后摘掉提示 |
+| ③ 安装 | `memory_admin({action:"onboarding-setup"})` | 一次做完**快照**（`memory_backups/<时间戳>/`）、**自检**（十来项 PASS/FAIL）、**定时脚本**（`memory/scripts/tick.cmd` / `tick.sh`） |
+| ④ 收尾 | `memory_admin({action:"onboarding-done"})` | 核对全部归零后摘掉提示 |
 
-**成本**：一个会话解成原文大约几十 KB，100 个会话是 7 MB 上下，模型读一遍是几十万 token 级。所以第一步它会先把「多少个会话、大概多少内容」报给你，再开工。
+**成本**：一个会话解成原文大约几十 KB，100 个会话是 7 MB 上下，模型读一遍是几十万 token 级。所以第一步它会先把「多少个会话、大概多少内容」报给你，再问你要不要开工。
 
-**中途断了不用重来**：进度和每一步的勾记在 `memory/.onboarding.json`。说一句「接着装」，模型先调 `memory_onboarding({ action: 'status' })` 看还差哪步——已经扫过的会话不会再解一遍，已打勾的安装项也跳过。
+**默认只扫当前工作区**。`~/.dsh/sessions` 里还有别的项目的对话——那些不会自动进来。确实想把别的项目的记录也收进来，才显式说「跨工作区扫」或调 `memory_admin({action:"archive", all: true})`。
 
-**有不想装的项**：`memory_onboarding({ action: 'skip', step: 'tick' })` 标掉，不挡收尾。定时脚本只生成文件，**不会自动注册计划任务**；想让它跑，自己去任务计划程序（Windows）或 `crontab -e`（Linux/macOS）挂上。
+**中途断了不用重来**：进度和每一步的勾记在 `memory/.onboarding.json`。说一句「接着装」，模型先调 `memory_admin({action:"onboarding-status"})` 看还差哪步——已经扫过的会话不会再解一遍，已打勾的安装项也跳过。
 
-**自检随时能查**：`memory_onboarding({ action: 'status' })` 看清单，或 `doctor` 逐项看（L1 是否超预算、`AGENTS.md` 和 L1 是否同步、`recall_map.json` 有没有坏、有没有快照……）。
+**有不想装的项**：`memory_admin({ action: 'onboarding-skip', step: 'tick' })` 标掉，不挡收尾。定时脚本只生成文件，**不会自动注册计划任务**；想让它跑，自己去任务计划程序（Windows）或 `crontab -e`（Linux/macOS）挂上。
 
-**想重新打开提示**（比如换了台机器要重扫）：`memory_onboarding({ action: 'reset' })`。
+**自检随时能查**：`memory_admin({action:"onboarding-status"})` 看清单，或 `doctor` 逐项看（L1 是否超预算、`AGENTS.md` 和 L1 是否同步、`recall_map.json` 有没有坏、有没有快照……）。
 
-老工作区（升级上来的、没有 `.onboarding.json` 的）按「有旧对话」处理——历史确实还没进记忆。已经扫过的，跑一次 `memory_onboarding({ action: 'done' })` 就摘掉。
+**想重新打开提示**（比如换了台机器要重扫）：`memory_admin({action:"onboarding-reset"})`。
 
-**换机器/换用户**：`~/.dsh/.dsh-memora.json` 记着「这台机器装过没有」。新机器第一次装、库里有旧对话才会摆扫描提示；同一个库里再新开工作区就不摆了。想强制重扫，`memory_onboarding({ action: 'reset' })`。
+老工作区（升级上来的、没有 `.onboarding.json` 的）按「有旧对话」处理——历史确实还没进记忆。已经扫过的，跑一次 `memory_admin({action:"onboarding-done"})` 就摘掉。
+
+**换机器/换用户**：`~/.dsh/.dsh-memora.json` 记着「这台机器装过没有」。新机器第一次装、库里有旧对话才会摆扫描提示；同一个库里再新开工作区就不摆了。想强制重扫，`memory_admin({action:"onboarding-reset"})`。
 
 ## 做梦不用你记：它自己会催
 
@@ -229,13 +247,13 @@ AGENTS.md               一段带版本号的记忆导航
 
 ### 已经在用别的记忆系统的：只接管，不初始化
 
-`memory/L1_CORE_MEMORY.md` 存在，并且 L2 有事实、L3 有段、`L3_RAW/` 有原文（任一即可），`memory_init` 就不初始化了：
+`memory/L1_CORE_MEMORY.md` 存在，并且 L2 有事实、L3 有段、`L3_RAW/` 有原文（任一即可），`memory_admin（action: init）` 就不初始化了：
 
 - 不建模板、不覆盖任何文件、不往 `memory/scripts/` 塞副本
 - 不往 `AGENTS.md` 追加记忆段，也不摆「首启未完成」的提示
 - 只登记一句「这个工作区已经接进来了」，然后 `memory_recall` / `memory_append` / `memory_triage` 直接用
 
-你原来的 `memory/`、`AGENTS.md`、脚本一个字都不动。想让它同时接管 `AGENTS.md` 里那段，得明确说一句，才会跑 `memory_build({ allowAppend: true })`。
+你原来的 `memory/`、`AGENTS.md`、脚本一个字都不动。想让它同时接管 `AGENTS.md` 里那段，得明确说一句，才会跑 `memory_admin({action:"build", allowAppend: true})`。
 
 同一个规矩也管「工作区已经有 `AGENTS.md`、但里面没有记忆段」的情况：**默认不追加**，因为那是改你自己的文件。
 
@@ -245,7 +263,7 @@ AGENTS.md               一段带版本号的记忆导航
 
 - 已有的 `memory/` 原样保留，`L2` / `L3` 不会被二次写入
 - 已经扫过的会话不会重扫（台账在 `memory/triage.json`，按会话 id + 时间记账）
-- `AGENTS.md` 里的记忆段只会有**一段**：就算文件里被追加过两段，`memory_build` 也会合并成一段
+- `AGENTS.md` 里的记忆段只会有**一段**：就算文件里被追加过两段，`memory_admin（action: build）` 也会合并成一段
 - 老版本留下的状态文件（没有分步字段）不会被拿今天的标准回头判「没装完」
 
 
@@ -256,9 +274,9 @@ L1 少一节，整套记忆就失能了（模型不知道该去查，或者不�
 - `memory_status` 检查骨架节在不在，缺了报红
 - 缺骨架节时，`memory_triage_commit` **直接拒绝执行**
 - 每次 L1 有改动，自动存一份 `applied/L1-<时间>-<哈希>.md`
-- `memory_restore` 三档恢复：只补缺失的节 / 整份换回模板 / 从某个历史版本恢复
-- 整个 `memory/` 被搞乱了，用 `memory_restore({ snapshot: "2026-11-27T12-00-00" })` 从某份快照整份拷回来（恢复前会先给当前状态再存一份）
-- `AGENTS.md` 里留了个只有开头、没有结尾的记忆段标记（写到一半断了，或者用户自己贴的）：`memory_build` 不会替你切，先返回 `stray-marker`；确认要重建再加 `{ repair: true }`
+- `memory_admin（action: restore）` 三档恢复：只补缺失的节 / 整份换回模板 / 从某个历史版本恢复
+- 整个 `memory/` 被搞乱了，用 `memory_admin({action:"restore", snapshot: "2026-11-27T12-00-00"})` 从某份快照整份拷回来（恢复前会先给当前状态再存一份）
+- `AGENTS.md` 里留了个只有开头、没有结尾的记忆段标记（写到一半断了，或者用户自己贴的）：`memory_admin（action: build）` 不会替你切，先返回 `stray-marker`；确认要重建再加 `{ repair: true }`
 
 这三条是代码层的，改文本绕不过去。
 
@@ -293,7 +311,7 @@ node memory/scripts/mem.mjs commit  --root . --digest <dream 给的> --note "结
 | 选项 | 干什么 | 为什么要问一声 |
 |---|---|---|
 | 定时增量导出 | 每 4 小时把新会话导成原文 | 要建计划任务，会常驻 |
-| 跨工作区导出 | `memory_archive` 本身扫 `$DSH_HOME/sessions` 下所有工作区 | 会把你别的项目的对话也导进这个工作区的 `L3_RAW` |
+| 跨工作区导出 | `memory_admin（action: archive）` 本身扫 `$DSH_HOME/sessions` 下所有工作区 | 会把你别的项目的对话也导进这个工作区的 `L3_RAW` |
 | 快照备份 | 把整个 `memory/` 打时间戳副本 | 占盘 |
 | 主题分档 | 长内容按主题拆进 `memory/topics/` | 多一层结构，不常用反而乱 |
 
@@ -301,7 +319,7 @@ node memory/scripts/mem.mjs commit  --root . --digest <dream 给的> --note "结
 
 ### 定时导出不会弹窗
 
-`memory_onboarding({action:"setup"})` 会在 `memory/scripts/` 里生成三个文件，其中 `tick.vbs` 是给计划任务用的：它用 `wscript` 以**隐藏窗口**方式跑 `tick.cmd`（窗口样式 `0`），既不弹命令提示符，也不抢你当前窗口的焦点——这跟你手动双击 `tick.cmd` 的效果不一样。
+`memory_admin({action:"onboarding-setup"})` 会在 `memory/scripts/` 里生成三个文件，其中 `tick.vbs` 是给计划任务用的：它用 `wscript` 以**隐藏窗口**方式跑 `tick.cmd`（窗口样式 `0`），既不弹命令提示符，也不抢你当前窗口的焦点——这跟你手动双击 `tick.cmd` 的效果不一样。
 
 挂上去（4 小时一次，自己改间隔）：
 

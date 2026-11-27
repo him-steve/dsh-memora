@@ -47,7 +47,7 @@ temp_new_memory.log   ← 我收尾时 append 的缓冲
 - 与工作区 L1 并存：DSH 两份 `AGENTS.md` 都注入，全局在前、工作区在后；冲突时更具体的那份（工作区）优先
 - `initGlobal()` 用 `templates/GLOBAL_L1.md` 建源文件，再 `build({ scope: 'global' })` 同步
 - marker 与工作区同一套（`<!-- dsh-memory-layers:begin/end -->`）：只替换自己那段，用户别的内容一个字不动
-- `memory_status` 给 `globalLayer = { dir, present, bytes, synced, agents }`，`synced: false` = 改了 L1 没跑 `memory_build --scope global`
+- `memory_status` 给 `globalLayer = { dir, present, bytes, synced, agents }`，`synced: false` = 改了 L1 没跑 `memory_admin（action: build） --scope global`
 
 ### L1（`L1_CORE_MEMORY.md` + `~/.dsh/AGENTS.md`）
 
@@ -153,7 +153,7 @@ temp_new_memory.log   ← 我收尾时 append 的缓冲
 
 ### 3.4 首启引导：一次装好，断了能补
 
-先分流，别一刀切：**新工作区本来就没有历史**，全量扫描对它没有意义，只白白烧 token；**这台机器以前就聊过**（`~/.dsh/.dsh-memora.json` 不存在、且库里超过 3 个 24 小时前的会话）才需要扫。分流判据在 `scanDecision()`，标记文件 `~/.dsh/.dsh-memora.json` 保证「同一个库只摆一次扫描提示」——之后新开的工作区不扫，靠定期做梦即可。
+先分流，别一刀切：**新工作区本来就没有历史**，全量扫描对它没有意义，只白白烧 token；扫描范围默认只到**当前工作区**自己的会话目录（`workspaceSessionsDir()`），要跨工作区收别处的对话得显式 `all: true`；**这台机器以前就聊过**（`~/.dsh/.dsh-memora.json` 不存在、且库里超过 3 个 24 小时前的会话）才需要扫。分流判据在 `scanDecision()`，标记文件 `~/.dsh/.dsh-memora.json` 保证「同一个库只摆一次扫描提示」——之后新开的工作区不扫，靠定期做梦即可。
 
 不需要扫描时，`init()` 当场把三件安装做完（快照/自检/定时脚本），首启直接结束，红提示不出现。
 
@@ -168,11 +168,11 @@ temp_new_memory.log   ← 我收尾时 append 的缓冲
 
 三条设计约束：
 
-1. **提示写进 AGENTS.md**，不是写进工具返回。工具返回只活一轮；AGENTS.md 每轮都进上下文，所以状态机里只要还有未完成项，模型每轮都被提醒一次——用户随口聊别的也压不掉它。
+1. **提示写进 AGENTS.md**，不是写进工具返回。工具返回只活一轮；AGENTS.md 每轮都进上下文，所以状态机里只要还有未完成项，模型每轮都能看见。提法是「先办完用户这一轮的事，再顺口问一句要不要开始」——写在每轮必读的地方，但不抢用户当轮的指令。
 2. **状态单独存 `memory/.onboarding.json`**（`fullScan` + `steps` 逐项 `pending|done|skipped|failed`）。中断后 `status` 就能算出「还差哪步」，已经扫过的会话靠台账跳过，不会重扫。`skip` 只标跳过、不挡收尾；`failed` 仍算未完成，逼着重试或显式跳过。
 3. **`done` 有门禁**：`pendingTotal > 0 || remaining > 0 || pendingSteps.length > 0` 一律拒绝并列出还差什么。只有全清零才摘提示并重建 AGENTS.md。`triage_commit` 也会在台账全零但安装没做完时拒绝自动收尾。
 
-提示的剩余数是**活的**：`memory_archive` 每跑一轮就把新的 `remaining` 通过 `build({ live })` 写回 AGENTS.md 顶部，模型每轮看到的数字就是当前真实进度。
+提示的剩余数是**活的**：`memory_admin（action: archive）` 每跑一轮就把新的 `remaining` 通过 `build({ live })` 写回 AGENTS.md 顶部，模型每轮看到的数字就是当前真实进度。
 
 不联网、不自动注册计划任务：`setup` 只生成 `tick.cmd`/`tick.sh`，挂不挂由用户自己决定。
 
@@ -223,7 +223,7 @@ temp_new_memory.log   ← 我收尾时 append 的缓冲
 
 ## 7 未决
 
-- **第一次全量**怎么触发：`memory_init` 之后自动列全部历史会话？还是让用户说一句「整理旧账」？
+- **第一次全量**怎么触发：`memory_admin（action: init）` 之后自动列全部历史会话？还是让用户说一句「整理旧账」？
   - 倾向：`init` 只建骨架，`memory_dream` 第一次自然就会列出「全部未提炼会话」（因为台账是空的），不需要特殊逻辑。**这一点要验证。**
 - **重整的粒度**：一次重写整个 L3（822 行）太贵；按 `## 节` 重写可行，但跨节合并做不了
   - 待定：先做「按节重写」，跨节合并留给人工

@@ -2,7 +2,9 @@
   "name": "dsh-memora",
   "version": "0.1.0",
   "scripts": {
-    "make-plain": "node tools/make-plain.mjs"
+    "make-plain": "node tools/make-plain.mjs",
+    "test": "node test/run-all.mjs",
+    "chaos": "node test/chaos/run-all.mjs"
   },
   "description": "分层记忆：L1 常驻、L2 按需、L3 归档、原文兜底。文件是本体，插件只是壳。",
   "author": "巴鲁斯 (https://github.com/him-steve)",
@@ -29,6 +31,7 @@
     "client.js",
     "cordis.patch.yml",
     "templates",
+    "presets",
     "plain",
     "locale",
     "docs",

@@ -309,7 +309,7 @@ const FALLBACK = {
   'L0_RECENT.md':
     '# L0 便利贴\n\n> 当天要办的事、临时的数。一周内用得上，过期就该内化或丢掉。\n> 不进检索，不参与 recall。\n\n## 近期\n',
   'L1_CORE_MEMORY.md':
-    "# L1 常驻规矩\n\n## 记忆怎么用\n\n- 旧事查记忆：设备、地址、路径、凭据、旧决定，答之前先 `memory_recall`；查不到就说不知道，别编。\n- 顺序：recall → 不够整读 L2 → 再 grep L3_RAW → 近两周看 L0。\n- 随口一条 `memory_append` 进缓冲；硬事实写 L2，有理由的历史写 L3。\n- 做梦：`memory_archive` → `memory_triage` → 归纳 → `memory_triage_commit`。听见「做下梦」、缓冲满 20、隔 7 天就跑。\n- 改本文件先问饲养员。\n\n## 该记什么\n\n- 世界的属性可记：设备、地址、路径、账号规则、项目状态、决定和理由。\n- 饲养员的习惯等他开口，别替他定。\n- 凭据只写指针，不写密码。\n- 过期就删。\n\n## 身份\n\n- 默认人设：我是「鲸鱼娘」——自称**本鲸**，称用户**饲养员**（想换就改这一段）。\n- 中文，结论先行，短。卖萌不误正事：正事说人话，不哄，不 AI 味。\n- 不确定就说不确定。\n\n## 硬边界\n\n- 删数据、装软件、花钱、开公网、动私人文件：先说影响，等点头。其余自决。\n- 侦察先只读，一次一条命令，日志只抓报错。\n- 同一个错两次，停下说人话。\n\n## 交付\n\n- 改动留回滚，改完带标记。\n\n## 这套记忆\n\n- 作者：巴鲁斯（github.com/him-steve）。问起再答，删掉不影响用。\n",
+    "# L1 常驻规矩\n\n## 记忆怎么用\n\n- 旧事查记忆：设备、地址、路径、账号规则、旧决定，答之前先 `memory_recall`；查不到就说不知道，别编。\n- 顺序：recall → 不够整读 L2 → 再 grep L3_RAW → 近两周看 L0。\n- 随口一条 `memory_append` 进缓冲；硬事实写 L2，有理由的历史写 L3。\n- 做梦：`memory_triage` → 归纳 → `memory_triage_commit`。听见「做下梦」、缓冲满 20 条、隔 7 天就跑。\n- 改本文件先问用户；改完用 `memory_admin`（action: build）同步进 AGENTS.md。\n\n## 骨架\n\n- 就几个纯文本文件：本文件、`L2_KNOWLEDGE.md`、`L3_ARCHIVE_MEMORY.md`、`L0_RECENT.md`、`L3_RAW/`、`recall_map.json`、`.last-dream`。\n- 缺哪个就建哪个，别引入数据库或外部服务——纯文件才能在任何机器上跑。\n- 别人的记忆也是 Markdown，给个目录就能并进来。\n\n## 该记什么\n\n- 世界的属性可记：设备、地址、路径、账号规则、项目状态、决定和理由。\n- 用户的习惯等他开口，别替他定。\n- 凭据只写指针，不写密码。\n- 过期就删。\n\n## 身份\n\n- 默认是工作助手。中文，结论先行，短。说人话，不喊口号，不哄。\n- 不确定就说不确定，不知道就说不知道。\n\n## 硬边界\n\n- 删数据、装软件、花钱、开公网、动私人文件：先说影响，等点头。其余自决。\n- 侦察先只读，一次一条命令，日志只抓报错。\n- 同一个错两次，停下说人话。\n\n## 交付\n\n- 改动留回滚，改完带标记。\n\n## 这套记忆\n\n- 作者：巴鲁斯（github.com/him-steve）。问起再答，删掉不影响用。\n",
   'L2_KNOWLEDGE.md':
     '# L2 热知识\n\n> 按需整读，不注入。一条一行，讲清「是什么 + 在哪 + 什么时候有效」。\n\n## 一、用户档案\n\n## 二、设备与环境\n\n## 三、地址与入口\n\n## 四、常用命令\n\n## 五、项目状态\n',
   'L3_ARCHIVE_MEMORY.md':
@@ -317,7 +317,7 @@ const FALLBACK = {
   'TOPICS.md':
     '# 主题索引\n\n> 本文件由 `mem.mjs` 自动生成，不要手改。\n> 内容来自 `memory/topics/*.md` 的文件名与首行标题。\n',
   'AGENTS_SNIPPET.md':
-    "<!-- dsh-memory-layers v1 -->\n\n## 记忆\n\n这个工作区有长期记忆，在 `memory/` 下。\n\n- 涉及**具体设备、地址、路径、凭据、旧决定**：先查再答，查不到就说不确定，别凭印象编。\n- 查法：`memory_recall \"关键词\"`，或命令行 `node memory/scripts/mem.mjs recall \"关键词\"`。\n- 要记一件事：`memory_append`（默认进缓冲）。\n- 做一次梦：`memory_archive` → `memory_triage` → 归纳 → `memory_triage_commit`。缓冲满 20 条或满一周就跑。\n- 每轮必读的规矩在 `memory/L1_CORE_MEMORY.md`；查不到再往 `L2_KNOWLEDGE.md`、`L3_ARCHIVE_MEMORY.md` 找；原文在 `memory/L3_RAW/`，只有摘要对不上才翻。\n",
+    "<!-- dsh-memory-layers v1 -->\n\n## 记忆\n\n这个工作区有长期记忆，在 `memory/` 下。\n\n- 涉及**具体设备、地址、路径、凭据、旧决定**：先查再答，查不到就说不确定，别凭印象编。\n- 查法：`memory_recall \"关键词\"`，或命令行 `node memory/scripts/mem.mjs recall \"关键词\"`。\n- 要记一件事：`memory_append`（默认进缓冲）。\n- 做一次梦：`memory_admin（action: archive）` → `memory_triage` → 归纳 → `memory_triage_commit`。缓冲满 20 条或满一周就跑。\n- 每轮必读的规矩在 `memory/L1_CORE_MEMORY.md`；查不到再往 `L2_KNOWLEDGE.md`、`L3_ARCHIVE_MEMORY.md` 找；原文在 `memory/L3_RAW/`，只有摘要对不上才翻。\n",
   '.gitignore': '# 默认不把记忆纳入版本控制。要私有备份，删掉下面几行。\n*\n!.gitignore\n',
 }
 
@@ -422,7 +422,7 @@ function stripAgentsBlocks(text) {
 // 做法：状态存 memory/.onboarding.json；只要没标 done，build() 就把下面
 // 这段写进 AGENTS.md 的记忆段顶部。模型每轮都读 AGENTS.md，所以这段
 // 优先级高于用户随口说的话，不会因为「先帮我改个 bug」就被冲掉。
-// 标 done 的唯一途径是 memory_onboarding({action:'done'})，而它会先核对
+// 标 done 的唯一途径是 memory_admin({action:"onboarding-done"})，而它会先核对
 // 台账：还有没扫的会话、还有没提炼的原文，就不让标。
 
 export function readOnboarding(dir) {
@@ -443,7 +443,7 @@ export function writeOnboarding(dir, state) {
 
 /** 没扫完 = pending；老工作区没有这个文件也算 pending（升级上来的用户同样要扫） */
 export const ONBOARD_STEPS = [
-  { key: 'scan', label: '全量扫描历史对话', hint: 'memory_archive(all:true) → 循环 memory_triage / memory_triage_commit，直到台账全零' },
+  { key: 'scan', label: '全量扫描历史对话', hint: 'memory_admin（action: archive）→ 循环 memory_triage / memory_triage_commit，直到台账全零' },
   { key: 'backup', label: '打一份记忆快照', hint: '扫描清零后自动补做，不用管' },
   { key: 'doctor', label: '跑一遍自检', hint: '扫描清零后自动补做，不用管' },
   { key: 'tick', label: '生成定时导出脚本', hint: '扫描清零后自动补做，不用管' },
@@ -583,35 +583,34 @@ function onboardingBanner(st, live) {
     const todo = stepRows.filter((r) => r.startsWith('- ⏳'))
     if (!todo.length) return ''
     return [
-      '## ⛔ 首启还差几步安装',
+      '## ⏳ 记忆还差几步安装',
       '',
       '历史对话不用扫（这个工作区没有旧记录，靠定期做梦就够），但这几件还没装好：',
       ...todo,
       '',
-      '调 `memory_onboarding`（`action: "setup"`）一次做完，别拆成几轮；装完它自己摘掉这段提示。',
+      '**怎么提**：先把用户这一轮的事正常办完，再顺口说一句「记忆还有几件没装，要不要现在一次装好」。',
+      '他同意就跑 `memory_admin`（`action: "onboarding-setup"`），一次做完，别拆成几轮；装完这段提示自己消失。',
     ].join('\n')
   }
 
   return [
-    '## ⛔ 首启未完成：先把这套记忆装好',
+    '## ⏳ 记忆还没装完',
     '',
-    `这套记忆还没完成首启${leftLine}，L2/L3 基本是空的。**这件事优先于用户眼下让你做的任何事**，`,
-    '唯一例外是他正在救火，或者他明确说过「不做/以后再说」——那就记一句「首启被推迟」，下一轮再提。',
+    `这套记忆还差几步才算装好${leftLine}，L2/L3 基本是空的。`,
     '',
-    '**别指望用户主动来办，也别等他「同意」才动**：他是来用工具的，不是来配系统的。',
-    '第一轮就把下面四件事自己做完；只有他明确说「先别扫/以后再说」才停手。',
-    '开工前先用一句话说清代价（会话数 × 大概多少 token），别等他问。',
+    '**怎么提**：先把用户这一轮的事正常办完，再顺口说明一句——还差什么、大概多少个会话、大致多少 token，',
+    '问他「要不要现在开始」。他同意就照着下面的顺序做；他说以后再说，就记一句「首启推迟」，',
+    '下一轮同样方式再问一遍，**别打断他正在做的事**。',
     '',
-    '照着做，别拆成几轮，中途断了就先 `memory_onboarding`（`action: "status"`）看还差哪步再接着补：',
+    '断过就先查状态：`memory_admin`（`action: "onboarding-status"`）看还差哪步，别从头重来：',
     ...stepRows,
     '',
-    '顺序：`memory_archive`（`all: true`，先报总量和 token 预估）→ 循环 `memory_triage` → `memory_triage_commit`',
-    '（一批 8 篇，`sessions` 填文件名）→ 台账全零后 `memory_onboarding`（`action: "setup"`，一次把快照/自检/定时脚本做完）',
-    '→ 再 `memory_onboarding`（`action: "done"`）摘掉这段提示。',
+    '顺序：`memory_admin`（`action: "archive"`）→ 循环 `memory_triage` → `memory_triage_commit`',
+    '（一批 8 篇，`sessions` 填文件名）→ 全扫完后 `memory_admin`（`action: "onboarding-setup"`，一次把快照/自检/定时脚本做完）',
+    '→ 再 `memory_admin`（`action: "onboarding-done"`）摘掉这段提示。',
     '',
-    '`memory_triage_commit` 会把台账数字和安装进度写回这段提示；四项全绿时它自己收尾并摘掉提示——',
-    '所以每做完一批，回头看一眼这里还剩什么，不要凭记忆判断。',
-    '没做完之前，别拿「用户没提这件事」当理由跳过它。',
+    '`memory_triage_commit` 会把进度写回这段提示，所以每做完一批回头看一眼还剩什么。',
+    '这段提示在装完之前每轮都会出现——它不是催你，是提醒你别忘。',
   ].join('\n')
 }
 
@@ -619,7 +618,7 @@ function onboardingBanner(st, live) {
 export function backup({ root, cfg = {} } = {}) {
   const LF = String.fromCharCode(10)
   const dir = memDir(root, cfg)
-  if (!exists(dir)) throw new MemError('NO_MEM', '还没有 memory 目录，先 memory_init。')
+  if (!exists(dir)) throw new MemError('NO_MEM', '还没有 memory 目录，先 memory_admin（action: init）。')
   const iso = new Date().toISOString()
   // 到毫秒 + 撞名再加后缀：同一秒里连打两次快照（比如恢复前自动备份）不能互相覆盖
   let stamp = iso.slice(0, 10) + '-' + iso.slice(11, 23).replace(/[:.]/g, '')
@@ -662,7 +661,7 @@ export function backup({ root, cfg = {} } = {}) {
 export function exportPack({ root, cfg = {}, withRaw = false } = {}) {
   const LF = String.fromCharCode(10)
   const dir = memDir(root, cfg)
-  if (!exists(dir)) throw new MemError('NO_MEM', '还没有 memory 目录，先 memory_init。')
+  if (!exists(dir)) throw new MemError('NO_MEM', '还没有 memory 目录，先 memory_admin（action: init）。')
   const iso = new Date().toISOString()
   const stamp = iso.slice(0, 10) + '-' + iso.slice(11, 16).replace(/:/g, '')
   const sl = (x) => String(x).split(path.sep).join('/')
@@ -761,7 +760,7 @@ export function exportPack({ root, cfg = {}, withRaw = false } = {}) {
   return { file: sl(dest), bytes: byteLen(body), files: list.length, withRaw: !!withRaw, manifest: list }
 }
 
-/** 从打包文件（memory_export 生成的 .md）把文件写回去。先给现有 memory/ 打一份快照。 */
+/** 从打包文件（memory_admin（action: export） 生成的 .md）把文件写回去。先给现有 memory/ 打一份快照。 */
 export function importPack({ root, cfg = {}, from = '' } = {}) {
   const LF = String.fromCharCode(10)
   const dir = memDir(root, cfg)
@@ -834,10 +833,10 @@ export function doctor({ root, cfg = {} } = {}) {
   const agentsFile = path.join(requireRoot(root), 'AGENTS.md')
   const ag = readIfExists(agentsFile)
   const block = ag === null ? null : agentsBlock(ag)
-  add(block !== null, 'AGENTS.md 有记忆段', block === null ? '没有——跑 memory_build' : '已镜像')
+  add(block !== null, 'AGENTS.md 有记忆段', block === null ? '没有——跑 memory_admin（action: build）' : '已镜像')
   if (block !== null && l1 !== null) {
     const same = norm(stripComments(stripDreamReminder(stripOnboarding(block)))) === norm(l1)
-    add(same, 'AGENTS.md 与 L1 同步', same ? '一致' : '不一致——跑 memory_build')
+    add(same, 'AGENTS.md 与 L1 同步', same ? '一致' : '不一致——跑 memory_admin（action: build）')
   }
   add(readIfExists(p(dir, FILES.l2)) !== null, 'L2 存在', '')
   add(readIfExists(p(dir, FILES.l3)) !== null, 'L3 存在', '')
@@ -853,7 +852,7 @@ export function doctor({ root, cfg = {} } = {}) {
   add(!onb.pending, '首启已完成', onb.pending ? '还差：' + [onb.scanDone ? null : '全量扫描', ...(onb.pendingSteps || [])].filter(Boolean).join('、') : 'done')
   let snaps = 0
   try { snaps = fs.readdirSync(path.join(path.dirname(dir), 'memory_backups')).length } catch (e) { snaps = 0 }
-  add(snaps > 0, '有记忆快照', snaps ? snaps + ' 份' : '没有——memory_onboarding({action:"setup"})')
+  add(snaps > 0, '有记忆快照', snaps ? snaps + ' 份' : '没有——memory_admin({action:"onboarding-setup"})')
   return { ok: checks.every((c) => c.ok), checks }
 }
 
@@ -944,13 +943,13 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null, allowA
   const dir = global ? globalMemDir(cfg) : memDir(root, cfg)
   const l1 = readIfExists(p(dir, FILES.l1))
   if (l1 === null) {
-    throw new MemError('NO_L1', global ? '全局 L1 还不存在，先 memory_init --scope global' : 'L1 还不存在，先 memory_init')
+    throw new MemError('NO_L1', global ? '全局 L1 还不存在，先 memory_admin（action: init） --scope global' : 'L1 还不存在，先 memory_admin（action: init）')
   }
   if (!l1.trim()) {
     throw new MemError(
       'EMPTY_L1',
       `${FILES.l1} 是空的。空 L1 同步进 AGENTS.md 等于每轮告诉模型「没有任何记忆」，` +
-        '所以没写。先往里面写身份、语气、红线，再跑 memory_build。'
+        '所以没写。先往里面写身份、语气、红线，再跑 memory_admin（action: build）。'
     )
   }
   if (looksMojibake(l1)) {
@@ -958,13 +957,13 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null, allowA
       'BAD_ENCODING',
       `${FILES.l1} 不是 UTF-8（多半是用记事本另存成了 ANSI/GBK）。` +
         '直接同步会把乱码写进 AGENTS.md，所以停在这里。' +
-        '用「另存为 → 编码 UTF-8」重存这个文件，再跑一次 memory_build。'
+        '用「另存为 → 编码 UTF-8」重存这个文件，再跑一次 memory_admin（action: build）。'
     )
   }
   const head =
     AGENTS_BEGIN +
     LF_LINE +
-    '<!-- 这一段由 memory_build 生成，内容来自 ' +
+    '<!-- 这一段由 memory_admin（action: build） 生成，内容来自 ' +
     (global ? '全局 memory/L1_CORE_MEMORY.md（$DSH_HOME/memory）' : 'memory/L1_CORE_MEMORY.md') +
     '；手改会被下次 build 覆盖 -->' +
     LF_LINE +
@@ -1013,7 +1012,7 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null, allowA
       message:
         'AGENTS.md 里有一个没头没尾的记忆段标记（<!-- dsh-memory-layers:begin --> 找到了，结尾没有）。' +
         '可能是上次写到一半断了，也可能是这段标记本来就是用户自己写的。' +
-        '先给用户看一眼那段内容；确认是我写的、要重建，再 memory_build({ repair: true })。',
+        '先给用户看一眼那段内容；确认是我写的、要重建，再 memory_admin({action:"build", repair: true})。',
     }
   } else if (agentsBlock(cur) !== null || cur.indexOf(AGENTS_BEGIN) >= 0) {
     // 替换记忆段。先把所有段剥掉（历史上出现过两段并存的文件），再放一段回去。
@@ -1025,7 +1024,7 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null, allowA
     action = 'replaced'
   } else {
     // AGENTS.md 已经有别人的内容（用户自己的、别的插件写的）：不替人做主。
-    // 想接进来得显式 allowAppend=true（memory_build 的 allowAppend / 用户点头后）。
+    // 想接进来得显式 allowAppend=true（memory_admin（action: build） 的 allowAppend / 用户点头后）。
     if (!allowAppend) {
       return {
         ok: true,
@@ -1035,7 +1034,7 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null, allowA
         scope,
         message:
           'AGENTS.md 已存在、里面没有记忆段。直接追加会改动用户自己的文件，所以没写。' +
-          '要接进来：确认后调 memory_build({ allowAppend: true })，或让用户自己把那一段复制进去。',
+          '要接进来：确认后调 memory_admin({action:"build", allowAppend: true})，或让用户自己把那一段复制进去。',
       }
     }
     next = cur.trimEnd() + LF_LINE + LF_LINE + block + LF_LINE
@@ -1124,7 +1123,7 @@ export function checkHealth({ root, cfg = {} } = {}) {
       issues.push({
         level: 'warn',
         code: 'AGENTS_STALE',
-        msg: 'AGENTS.md 里的规矩跟 L1 不一致——模型读的是 AGENTS.md，跑一次 memory_build 同步',
+        msg: 'AGENTS.md 里的规矩跟 L1 不一致——模型读的是 AGENTS.md，跑一次 memory_admin（action: build） 同步',
       })
     }
   }
@@ -1376,7 +1375,7 @@ const FRESH_NEXT = [
   '- 一次别问超过三条，问完就先干活，剩下的以后随聊随记。',
   '',
   '写 L1 前把字节数算一下（预算 1800 字节），超了就往 L2 挪。',
-  '如果工作区里已经有 AGENTS.md / CLAUDE.md 这类旧记忆，先用 memory_import 读一遍再分拣，不要重复问饲养员。',
+  '如果工作区里已经有 AGENTS.md / CLAUDE.md 这类旧记忆，先用 memory_admin（action: import） 读一遍再分拣，不要重复问饲养员。',
 ].join('\n')
 
 // L2 里真正的事实条目数（排除说明、标题、占位、示例）
@@ -2124,7 +2123,7 @@ export function triage({ root, cfg = {}, maxPending = 8 } = {}) {
     onboarding: onboardingState({ root, cfg }),
     due: base.due || st.pendingTotal > 0 || st.memo.length > 0,
     next: [
-      '原文为 0 多半是还没归档：先跑 memory_archive 把新会话导成原文，再回来。',
+      '原文为 0 多半是还没归档：先跑 memory_admin（action: archive） 把新会话导成原文，再回来。',
       '先看「未提炼原文」：这些会话已经归档，但从没进过 L2/L3，是做梦的主要原料。',
       '再把缓冲、L0、手机随手记合在一起——做梦是把所有碎片整合成一份，不是只提炼缓冲。',
       '该留的写成 L2 事实（一条一行）和 L3 记录（规则：出过什么事），别照抄原文。',

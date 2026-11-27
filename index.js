@@ -90,8 +90,8 @@ const statusTool = defineTool({
     if (s.global) {
       const g = s.global
       const state = g.present
-        ? `${g.bytes} B` + (g.synced === true ? '，已同步进 AGENTS.md' : g.synced === false ? '，⚠ 跟 $DSH_HOME/AGENTS.md 不一致，跑 memory_build --scope global' : '')
-        : '未建（说「建全局记忆」就跑 memory_init --scope global）'
+        ? `${g.bytes} B` + (g.synced === true ? '，已同步进 AGENTS.md' : g.synced === false ? '，⚠ 跟 $DSH_HOME/AGENTS.md 不一致，跑 memory_admin（action: build） --scope global' : '')
+        : '未建（说「建全局记忆」就跑 memory_admin（action: init） --scope global）'
       lines.push(`全局层：${state}`)
     }
     if (s.topics.length) lines.push(`主题：${s.topics.map((t) => t.title).join('、')}`)
@@ -124,7 +124,7 @@ const initTool = defineTool({
         `${g.agents.action} → ${g.agents.file}`,
         '',
         '全局那份只管人设、语气、跨工作区红线；设备/IP/项目细节留在各工作区的 memory/。',
-        '要改全局规矩：编辑它，再跑 memory_build --scope global。',
+        '要改全局规矩：编辑它，再跑 memory_admin（action: build） --scope global。',
       ].join(String.fromCharCode(10))
     }
     const root = resolveRoot(args, exec)
@@ -139,8 +139,8 @@ const initTool = defineTool({
         '一个文件都没动：没建模板、没往 AGENTS.md 写东西、没摆全量扫描提示。',
         '',
         '现在就能用：memory_recall 查、memory_append 记、memory_triage 做梦。',
-        '要把它接进 AGENTS.md（模型每轮都读到）：先问用户，同意后 memory_build({ allowAppend: true })。',
-        '想补快照 / 自检 / 定时脚本：memory_onboarding({ action: "status" }) 看缺什么，setup 一次做完（同样先问）。',
+        '要把它接进 AGENTS.md（模型每轮都读到）：先问用户，同意后 memory_admin({action:"build", allowAppend: true})。',
+        '想补快照 / 自检 / 定时脚本：memory_admin({action:"onboarding-status"}) 看缺什么，setup 一次做完（同样先问）。',
       ].join(String.fromCharCode(10))
     }
     const onbScanNeeded = !!onb.pending && !onb.scanDone
@@ -159,12 +159,12 @@ const initTool = defineTool({
       out.push('AGENTS.md 原来就有，已把记忆段追加到末尾（别的内容一个字没动，旧版备份在 memory/applied/）。')
     } else if (r.agents.action === 'needs-permission') {
       out.push('AGENTS.md 已经存在、里面没有记忆段。没往里写——那是改用户自己的文件，得先问过他。')
-      out.push('他同意后：memory_build({ allowAppend: true })。不同意就照常用，只是模型不会自动读到记忆入口（memory_recall 照样能用）。')
+      out.push('他同意后：memory_admin({action:"build", allowAppend: true})。不同意就照常用，只是模型不会自动读到记忆入口（memory_recall 照样能用）。')
     } else if (r.agents.action === 'replaced') {
       out.push('AGENTS.md 里的记忆段已按 L1 重新生成，其余内容没动。')
     } else if (r.agents.action === 'unchanged') {
       out.push('AGENTS.md 里的记忆段跟 L1 一致，没动。')
-    } else if (r.agents.action === 'stale') {      out.push('AGENTS.md 里的记忆段跟 L1 已经不一样了（有人手改过）。没动它——要同步就跑 memory_build，要保留手改就继续手改。')
+    } else if (r.agents.action === 'stale') {      out.push('AGENTS.md 里的记忆段跟 L1 已经不一样了（有人手改过）。没动它——要同步就跑 memory_admin（action: build），要保留手改就继续手改。')
     } else if (r.agents.action === 'error') {
       out.push(`AGENTS.md 没写成：${r.agents.message}。手工把 memory/L1_CORE_MEMORY.md 贴进 AGENTS.md 也行。`)
     }
@@ -176,7 +176,7 @@ const initTool = defineTool({
       '拿到回答就分拣：规矩进 L1（改完记得提醒重跑 init 或手动镜像进 AGENTS.md）、具体事实进 L2、有理由的历史进 L3。',
       '',
       '问完再补一句：如果这个人以前用过别的 AI（有 AGENTS.md / CLAUDE.md / .cursorrules / NOTES.md），',
-      '说一句「导入我原来的记忆」，就调 memory_import 读一遍，按同样的规则分拣进去，别让他重讲一遍。',
+      '说一句「导入我原来的记忆」，就调 memory_admin（action: import） 读一遍，按同样的规则分拣进去，别让他重讲一遍。',
       '',
       ...(onbScanNeeded
         ? [
@@ -184,11 +184,11 @@ const initTool = defineTool({
             '把它们扫一遍，记忆才有东西可查；不扫的话 L2/L3 是空的。',
             '现在 AGENTS.md 顶上已经挂了一条强制提示，每轮都在，直到装完为止——用户先聊别的也别理它，先把这件事说出来。',
             '**别等用户下指令，也别指望他自己去配**：他是来用工具的，不是来装系统的。你先用一句话说清代价（大概 N 个会话、M 万字），然后直接开工；只有他明确说「先别扫 / 以后再说」才停手。',
-            '按顺序做（中断了先调 memory_onboarding({action:"status"}) 看还差哪步，别从头重来）：',
-            '① memory_archive({all:true}) 反复调到「还没扫过」归零；',
+            '按顺序做（中断了先调 memory_admin({action:"onboarding-status"}) 看还差哪步，别从头重来）：',
+            '① memory_admin({action:"archive", all:true}) 反复调到「还没扫过」归零；',
             '② memory_triage → memory_triage_commit（sessions 填文件名，一批 8 篇），直到未提炼归零；',
-            '③ 扫完别另外点安装：memory_triage_commit 收尾时会自己补做快照、自检、定时脚本（也可以 memory_onboarding({action:"setup"}) 手动来一遍）；',
-            '④ 四项全绿时 commit 自己调 done 摘掉提示；想手动收尾就 memory_onboarding({action:"done"})，它也会先补做完安装再收尾。',
+            '③ 扫完别另外点安装：memory_triage_commit 收尾时会自己补做快照、自检、定时脚本（也可以 memory_admin({action:"onboarding-setup"}) 手动来一遍）；',
+            '④ 四项全绿时 commit 自己调 done 摘掉提示；想手动收尾就 memory_admin({action:"onboarding-done"})，它也会先补做完安装再收尾。',
             '能一口气做完就别拆成几轮。用户中途打断，回来第一句先 status 再接着做；也可以指他去面板「记忆 → 手册 → 第一次用」看流程。',
           ]
         : [
@@ -198,7 +198,7 @@ const initTool = defineTool({
             '只有一种情况要回头扫：用户以前在别的机器/别的工具里攒了记录，或者他明确说「把我以前的对话全导一遍」。',
           ]),
       '',
-      '这三件都在本地做，不联网。有两处要人点头才动：定时脚本只生成 tick.cmd/tick.sh，不自动注册计划任务；memory_archive 默认扫 $DSH_HOME/sessions 下所有工作区，会把别的项目的对话也导进来——用户只要本工作区就说一声。',
+      '这三件都在本地做，不联网。有两处要人点头才动：定时脚本只生成 tick.cmd/tick.sh，不自动注册计划任务；memory_admin（action: archive） 默认扫 $DSH_HOME/sessions 下所有工作区，会把别的项目的对话也导进来——用户只要本工作区就说一声。',
       '',
       '---',
       '',
@@ -246,14 +246,14 @@ const buildTool = defineTool({
       return [
         '没写。AGENTS.md 里有一个只有开头、没有结尾的记忆段标记。',
         '两种可能：上次写到一半断了，或者这段标记本来就是用户自己写的。',
-        '先看一遍那段的内容；确认是插件写的、要重建，再 memory_build({ repair: true })。',
+        '先看一遍那段的内容；确认是插件写的、要重建，再 memory_admin({action:"build", repair: true})。',
       ].join(String.fromCharCode(10))
     }
     if (r.action === 'needs-permission') {
       return [
         '没写。这个工作区的 AGENTS.md 已经有内容，而且里面没有记忆段。',
         '往里追加等于改动用户自己的文件，得先问过他。',
-        '他同意之后，跑 memory_build({ allowAppend: true })；或者让他自己把那一段复制进去。',
+        '他同意之后，跑 memory_admin({action:"build", allowAppend: true})；或者让他自己把那一段复制进去。',
         `记忆段正文 ${r.bytes} 字节，在 memory/L1_CORE_MEMORY.md。`,
       ].join(String.fromCharCode(10))
     }
@@ -363,7 +363,7 @@ const triageTool = defineTool({
       `台账：已提炼 ${r.ledger.done} 个会话` + (r.ledger.lastTriage ? `，上次 ${String(r.ledger.lastTriage).slice(0, 10)}` : ''),
       '',
       r.onboarding && r.onboarding.pending
-        ? `⛔ 首启未完成：历史对话还没全量扫过（${r.onboarding.remaining != null ? `还剩 ${r.onboarding.remaining} 个会话没扫` : '先跑 memory_archive'}）。扫完再调 memory_onboarding({action:"done"})。`
+        ? `⛔ 首启未完成：历史对话还没全量扫过（${r.onboarding.remaining != null ? `还剩 ${r.onboarding.remaining} 个会话没扫` : '先跑 memory_admin（action: archive）'}）。扫完再调 memory_admin({action:"onboarding-done"})。`
         : '首启扫描：已完成。',
       '',
       '接下来：',
@@ -457,7 +457,7 @@ const triageCommitTool = defineTool({
     } else {
       out.push(
         '',
-        `首启进度：还有 ${donePending} 篇原文没提炼${doneRemain != null ? `，${doneRemain} 个会话还没扫` : ''}。扫完了再调 memory_onboarding({action:"done"})。`,
+        `首启进度：还有 ${donePending} 篇原文没提炼${doneRemain != null ? `，${doneRemain} 个会话还没扫` : ''}。扫完了再调 memory_admin({action:"onboarding-done"})。`,
       )
     }
     return out.join('\n')
@@ -513,7 +513,7 @@ const onboardingTool = defineTool({
     if (action === 'reset') {
       mem.markOnboarding({ root, patch: { fullScan: 'pending', scanNeeded: true, doneAt: null, remaining: null, steps: mem.defaultSteps() } })
       mem.build({ root, live: { scanRemaining: scanNow().remaining } })
-      return '已重新打开首启引导：AGENTS.md 顶上又有强制提示了。做完再调 memory_onboarding({action:"done"})。'
+      return '已重新打开首启引导：AGENTS.md 顶上又有强制提示了。做完再调 memory_admin({action:"onboarding-done"})。'
     }
 
     if (action === 'tick') {
@@ -567,11 +567,11 @@ const onboardingTool = defineTool({
       const pendingTotal = mem.triageState({ root, maxPending: 1 }).pendingTotal
       out.push('')
       if (sc.remaining > 0 || pendingTotal > 0) {
-        out.push(`档案还在扫：未扫描会话 ${sc.remaining} 个、未提炼原文 ${pendingTotal} 篇。扫完再 memory_onboarding({action:"done"})。`)
+        out.push(`档案还在扫：未扫描会话 ${sc.remaining} 个、未提炼原文 ${pendingTotal} 篇。扫完再 memory_admin({action:"onboarding-done"})。`)
       } else if (st.pendingSteps.length > 0) {
         out.push(`安装还差 ${st.pendingSteps.length} 步：${st.pendingSteps.join('、')}。`)
       } else {
-        out.push('安装部分齐了，可以 memory_onboarding({action:"done"}) 收尾。')
+        out.push('安装部分齐了，可以 memory_admin({action:"onboarding-done"}) 收尾。')
       }
       return out.join(N)
     }
@@ -583,10 +583,10 @@ const onboardingTool = defineTool({
     if (action === 'done') {
       if (!st.pending) return '首启引导已经关掉了，不用再关一次。'
       const missing = []
-      if (sc.remaining > 0) missing.push(`未扫描会话：${sc.remaining} 个（memory_archive 带 all:true 继续扫）`)
+      if (sc.remaining > 0) missing.push(`未扫描会话：${sc.remaining} 个（memory_admin（action: archive） 带 all:true 继续扫）`)
       if (pendingTotal > 0) missing.push(`未提炼原文：${pendingTotal} 篇（memory_triage → memory_triage_commit，一批 8 篇）`)
       if (missing.length) {
-        return ['还不能收尾，先把这些做完：', ...missing.map((m) => '  · ' + m), '', '做完再来 memory_onboarding({action:"done"})。'].join(N)
+        return ['还不能收尾，先把这些做完：', ...missing.map((m) => '  · ' + m), '', '做完再来 memory_admin({action:"onboarding-done"})。'].join(N)
       }
       // 扫描都完了就顺手把安装做完再收尾，不要求模型/用户另外点一次 setup。
       const auto = st.pendingSteps.length > 0 ? autoSetup(root) : []
@@ -612,7 +612,7 @@ const onboardingTool = defineTool({
     if (st.pending) {
       out.push(
         '',
-        '顺序：先扫完（memory_archive{all:true} → memory_triage → memory_triage_commit）→ memory_onboarding({action:"setup"}) 一次装好 → memory_onboarding({action:"done"})。',
+        '顺序：先扫完（memory_admin（action: archive）{all:true} → memory_triage → memory_triage_commit）→ memory_admin({action:"onboarding-setup"}) 一次装好 → memory_admin({action:"onboarding-done"})。',
         '中断过就再调一次 status：已经 archive 过的会话不会再解一遍，只补没做的。',
       )
       if (sc.total > 0) out.push(`量级参考：${sc.total} 个会话解成原文约 ${Math.round(sc.total * 67)} KB，模型读一遍是几十万 token 级，先跟用户说清楚再开工。`)
@@ -644,7 +644,7 @@ const exportTool = defineTool({
       r.files + ' 个文件，' + Math.round(r.bytes / 1024) + ' KB' + (r.withRaw ? '（含 L3_RAW 原文）' : '（不含 L3_RAW 原文）'),
       '',
       '这个文件自带走说明：换机器时把它丢给 AI，说「按包里的说明书恢复」就能放回去，不依赖插件在不在。',
-      r.withRaw ? '' : '要连对话原文一起带走：memory_export({ withRaw: true })——会大很多，先看用户要不要。',
+      r.withRaw ? '' : '要连对话原文一起带走：memory_admin({action:"export", withRaw: true})——会大很多，先看用户要不要。',
     ].join(String.fromCharCode(10))
   },
 })
@@ -662,7 +662,7 @@ const importTool = defineTool({
     },
     from: {
       type: 'string',
-      description: '直接导入一个记忆包（memory_export 生成的 .md）。给了它就按包里的文件原样写回 memory/，不再扫工作区。',
+      description: '直接导入一个记忆包（memory_admin（action: export） 生成的 .md）。给了它就按包里的文件原样写回 memory/，不再扫工作区。',
     },
     maxFiles: { type: 'number', description: '最多读几个文件，默认 20。' },
     root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
@@ -678,7 +678,7 @@ const importTool = defineTool({
         ...r.files.map((f) => '  ' + f),
         r.backup ? `导入前的记忆已快照：${r.backup}` : '',
         '',
-        '接下来跑一次 memory_build，把 L1 同步进 AGENTS.md。',
+        '接下来跑一次 memory_admin（action: build），把 L1 同步进 AGENTS.md。',
       ].filter(Boolean).join(String.fromCharCode(10))
     }
 
@@ -747,7 +747,7 @@ const restoreTool = defineTool({
         ...r.files.map((f) => '  ' + f),
         r.backup ? `恢复前的状态已快照：${r.backup}` : '',
         '',
-        '接下来跑一次 memory_build，让 AGENTS.md 跟 L1 对齐。',
+        '接下来跑一次 memory_admin（action: build），让 AGENTS.md 跟 L1 对齐。',
       ].filter(Boolean).join(String.fromCharCode(10))
     }
     const r = mem.restore({
@@ -780,7 +780,7 @@ const DREAM_PROMPT = [
   "做一次梦：把会话原文、缓冲和便利贴整理进 L2/L3。",
   "",
   "步骤：",
-  "1. 先调 memory_archive，把没归档过的会话导成 memory/L3_RAW/ 原文；",
+  "1. 先调 memory_admin（action: archive），把没归档过的会话导成 memory/L3_RAW/ 原文；",
   "2. 再调 memory_triage 拿缓冲条目、待提炼原文清单和 digest；",
   "3. 逐条判断：具体事实进 L2（一条一行，讲清是什么+在哪+何时有效）；有理由的历史进 L3（结论/理由/后果）；没复用价值的直接丢；",
   "4. 调 memory_triage_commit，带上刚才的 digest 落盘清场；",
@@ -811,7 +811,7 @@ const dreamCommand = {
 const archiveTool = defineTool({
   name: 'memory_archive',
   description:
-    '把 DSH 的会话日志导成 memory/L3_RAW/ 里的原文（每会话一个 .md）。这是「自动记住」的来源：不导成文件，谈过的就只剩模型脑子里的印象，换个对话就没了。增量做，导过的不会重复导，可以放心反复跑。',
+    '把会话日志导成 memory/L3_RAW/ 里的原文（每会话一个 .md）。这是「自动记住」的来源：不导成文件，谈过的就只剩模型脑子里的印象，换个对话就没了。增量做，导过的不会重复导。默认只扫当前工作区；all:true 才扫这台机器上所有工作区（那会把别的项目的对话也导进来，先问用户）。',
   parameters: {
     sessionsDir: {
       type: 'string',
@@ -819,7 +819,8 @@ const archiveTool = defineTool({
     },
     all: {
       type: 'boolean',
-      description: '首启全量扫描用：一次最多扫 1000 个会话（默认 200）。反复调到「还没扫过」归零为止。',
+      description:
+        '跨工作区扫描：true 才扫这台机器上所有工作区的会话（默认只扫当前工作区）。会读到别的项目的对话，先跟用户说清范围再开。',
     },
     maxSessions: {
       type: 'number',
@@ -839,18 +840,18 @@ const archiveTool = defineTool({
       sessionsDir = base.replace(/[\/]+$/, '') + '/sessions'
     }
 
-    const cap = Math.min(2000, Math.max(1, Number(args.maxSessions) > 0
-      ? Math.floor(Number(args.maxSessions))
-      : args.all
-        ? 1000
-        : 200))
-    const r = archive.archiveSessions({ root, sessionsDir, maxSessions: cap })
+    const cap = Math.min(2000, Math.max(1, Number(args.maxSessions) > 0 ? Math.floor(Number(args.maxSessions)) : 200))
+    const r = archive.archiveSessions({ root, sessionsDir, maxSessions: cap, all: args.all === true })
     // 首启期间：把最新剩余数写回 AGENTS.md 顶上的提示，模型每轮看到的数字才是活的
     if (mem.onboardingState({ root }).pending) mem.build({ root, live: { scanRemaining: r.remaining } })
     const rawDir = [root.replace(/[\/]+$/, ''), 'memory', 'L3_RAW'].join(String.fromCharCode(47))
+    const scopeLine = r.found === false
+      ? '这个工作区在会话目录里还没有记录（也可能位置不同），什么都没扫。要跨工作区扫：memory_admin({action:"archive", all:true})。'
+      : `范围：${r.scope === 'all' ? '本机所有工作区' : '只当前工作区'}`
     const out = [
+      scopeLine,
       `扫描 ${r.total} 个会话文件，这轮处理 ${r.files.length + r.skipped} 个，新归档 ${r.files.length} 个。`,
-      `还没扫过的会话：${r.remaining} 个${r.remaining > 0 ? '（继续调 memory_archive 把剩下的扫完）' : '（全部扫完）'}`,
+      `还没扫过的会话：${r.remaining} 个${r.remaining > 0 ? '（继续调 memory_admin（action: archive） 把剩下的扫完）' : '（全部扫完）'}`,
       `原文目录：${rawDir}`,
       `台账里共 ${r.ledger} 个会话。`,
     ]
@@ -860,11 +861,73 @@ const archiveTool = defineTool({
       if (r.files.length > 12) out.push(`  …还有 ${r.files.length - 12} 个`)
     }
     if (r.remaining > 0) {
-      out.push('', '下一步：再调一次 memory_archive（带 all:true）把剩下的扫完；扫完再 memory_triage 备料。')
+      out.push('', '下一步：再调一次同样的调用把剩下的扫完；扫完再 memory_triage 备料。')
     } else {
-      out.push('', '历史对话全扫完了。下一步：memory_triage 把原文和缓冲备成一桌 → memory_triage_commit → memory_onboarding({action:"setup"}) 装快照/自检/定时脚本。')
+      out.push('', '历史对话全扫完了。下一步：memory_triage 把原文和缓冲备成一桌 → memory_triage_commit → memory_admin({action:"onboarding-setup"}) 装快照/自检/定时脚本。')
     }
     return out.join('\n')
+  },
+})
+
+// ── 管理动作总入口 ──────────────────────────────────────────────────
+//
+// 低频操作收进一个工具：12 份 schema 每轮约 2.2–2.7K token，
+// 而 L1 才 1800 字节。收成 6 个工具后每轮省 1.2–1.5K token。
+// 高频的 status / recall / append / triage / triage_commit 仍然单列。
+
+const adminTool = defineTool({
+  name: 'memory_admin',
+  description: [
+    '记忆系统的低频管理动作，全在这一个入口。先看 action（括号是典型触发场景）：',
+    '- init：第一次装，或工作区里已经有别人的记忆要接管（「初始化记忆」）。',
+    '- build：L1 改完同步进 AGENTS.md，或 status 报 AGENTS_STALE（「把 L1 修回来」）。',
+    '- archive：把会话日志导成原文；首启全量扫描或想让今天的对话进 L3_RAW（「扫一下历史对话」）。默认只扫当前工作区，all:true 才跨工作区。',
+    '- export：把整套记忆打包成一个能带走的 Markdown（「打包带走」「换机器」）。',
+    '- import：读工作区里的旧记忆做预览，或从一个记忆包写回（「用别人的记忆」）。',
+    '- restore：改坏了修回来，支持 repair（只补骨架）/ reset（回出厂）/ 指定快照（「记忆被改坏了」）。',
+    '- onboarding-status：首启装到哪了、还差哪几步（「记忆装到哪了」）。',
+    '- onboarding-setup：一次装好快照 + 自检 + 定时脚本（「把它装好」）。',
+    '- onboarding-tick：只生成定时导出脚本。onboarding-skip：跳过某项（配 step）。',
+    '- onboarding-done：全部做完后收尾、摘掉 AGENTS.md 顶上的提示。onboarding-reset：重开。',
+    '拿不准就先调 memory_status；日常读写不用这个工具。',
+  ].join(String.fromCharCode(10)),
+  parameters: {
+    action: {
+      type: 'string',
+      description:
+        'init | build | archive | export | import | restore | onboarding-status | onboarding-setup | onboarding-tick | onboarding-skip | onboarding-done | onboarding-reset',
+    },
+    root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
+    scope: { type: 'string', description: 'init/build 用：workspace（默认）/ global / both；build 只认 workspace / global' },
+    allowAppend: { type: 'boolean', description: 'build 用：AGENTS.md 没有记忆段时是否允许在末尾追加，默认 false（要先问用户）' },
+    repair: { type: 'boolean', description: 'build 用：只有开头没有结尾的记忆段标记，是否整段重建，默认 false' },
+    all: { type: 'boolean', description: 'archive 用：true 才跨工作区扫，默认只扫当前工作区' },
+    maxSessions: { type: 'number', description: 'archive 用：这轮最多处理多少个会话，默认 200，上限 2000' },
+    sessionsDir: { type: 'string', description: 'archive 用：会话目录，一般不传' },
+    withRaw: { type: 'boolean', description: 'export 用：是否把 L3_RAW 原文也打进包，默认 false' },
+    from: { type: 'string', description: 'import 用：记忆包路径；restore 用：applied/ 里的历史版本' },
+    paths: { type: 'string', description: 'import 用：额外要读的文件，逗号分隔' },
+    maxFiles: { type: 'number', description: 'import 用：最多读几个文件，默认 20' },
+    snapshot: { type: 'string', description: 'restore 用：整份快照的目录名或绝对路径' },
+    mode: { type: 'string', description: 'restore 用：repair（默认）/ reset' },
+    step: { type: 'string', description: 'onboarding-skip 用：backup | doctor | tick' },
+  },
+  async execute(args, exec) {
+    const action = String((args && args.action) || '').trim().toLowerCase()
+    const N = String.fromCharCode(10)
+    if (!action) {
+      return '要指定 action：init | build | archive | export | import | restore | onboarding-status | onboarding-setup | onboarding-tick | onboarding-skip | onboarding-done | onboarding-reset'
+    }
+    if (action.startsWith('onboarding-')) {
+      const sub = action.slice('onboarding-'.length)
+      const allowed = ['status', 'setup', 'tick', 'skip', 'done', 'reset']
+      if (!allowed.includes(sub)) return `不认识的 action：${action}（onboarding 支持 ${allowed.map((x) => 'onboarding-' + x).join(' | ')}）`
+      return onboardingTool.execute({ ...args, action: sub }, exec)
+    }
+    const map = { init: initTool, build: buildTool, archive: archiveTool, export: exportTool, import: importTool, restore: restoreTool }
+    const tool = map[action]
+    if (!tool) return `不认识的 action：${action}。可用的见上面列表。`
+    return tool.execute(args, exec)
   },
 })
 
@@ -880,7 +943,7 @@ function dshSessionsDir() {
   return base.replace(/[\/]+$/, '') + '/sessions'
 }
 
-function archiveAllWorkspaces(ctx) {
+function archiveAllWorkspaces(ctx, cap = 200) {
   const dirs = new Set()
   try {
     const list = ctx.agents && typeof ctx.agents.list === 'function' ? ctx.agents.list() : []
@@ -896,12 +959,8 @@ function archiveAllWorkspaces(ctx) {
   let n = 0
   for (const root of dirs) {
     try {
-      const cap = Math.min(2000, Math.max(1, Number(args.maxSessions) > 0
-      ? Math.floor(Number(args.maxSessions))
-      : args.all
-        ? 1000
-        : 200))
-    const r = archive.archiveSessions({ root, sessionsDir, maxSessions: cap })
+      // 每个工作区只导自己的会话目录，不跨区
+      const r = archive.archiveSessions({ root, sessionsDir, maxSessions: cap })
       n += r.files.length
     } catch {
       /* 单个工作区失败不影响别的 */
@@ -914,16 +973,17 @@ function archiveAllWorkspaces(ctx) {
 
 export function apply(ctx, config = {}) {
   // 定时归档：默认 4 小时一次，config.archiveEveryHours = 0 关掉
-  const everyHours = Number(config.archiveEveryHours ?? 4)
+  // 默认关：跨工作区自动导出等于替用户做了隐私决定，想要的人自己开。
+  const everyHours = Number(config.archiveEveryHours ?? 0)
   if (Number.isFinite(everyHours) && everyHours > 0) {
     ctx.effect(() => {
-      const timer = setInterval(() => archiveAllWorkspaces(ctx), everyHours * 3600 * 1000)
+      const timer = setInterval(() => archiveAllWorkspaces(ctx, 200), everyHours * 3600 * 1000)
       if (timer && typeof timer.unref === 'function') timer.unref()
       return () => clearInterval(timer)
     })
   }
 
-  const tools = [statusTool, initTool, buildTool, appendTool, recallTool, triageTool, triageCommitTool, onboardingTool, archiveTool, exportTool, importTool, restoreTool]
+  const tools = [statusTool, appendTool, recallTool, triageTool, triageCommitTool, adminTool]
   for (const tool of tools) {
     ctx.effect(() => ctx.tools.register(tool))
   }

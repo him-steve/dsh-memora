@@ -262,7 +262,7 @@ window.__ModuleLoader__.load({
       '',
       '不管哪种情况，`memory_backups/<时间戳>/` 是快照，`memory/scripts/tick.vbs`（Windows，隐藏窗口，不弹命令提示符）是定时导出脚本——**只生成，不替你注册计划任务**。',
       '',
-      '**没做完 / 错过了怎么办**：什么都不用背——说一句「记忆装到哪了」，它调 `memory_onboarding({action:"status"})` 报进度，然后从断的地方接着补：扫过的会话不重扫、装过的步骤不重装。扫描一旦清零，它自己把快照/自检/定时脚本补上并摘掉红提示；你也可以直接说「把它装好」。',
+      '**没做完 / 错过了怎么办**：什么都不用背——说一句「记忆装到哪了」，它调 `memory_admin({action:"onboarding-status"})` 报进度，然后从断的地方接着补：扫过的会话不重扫、装过的步骤不重装。扫描一旦清零，它自己把快照/自检/定时脚本补上并摘掉红提示；你也可以直接说「把它装好」。',
       '',
       '## 换机器 / 用别人的记忆',
       '整套东西就是 `memory/` 里几个 Markdown 文件，没有数据库、没有索引、没有外部服务，拷过去就能用。别人的记忆也一样：把目录给它，说「导入我原来的记忆」，它按格式并进来。',
@@ -615,7 +615,7 @@ window.__ModuleLoader__.load({
           note || !cur
             ? h('div', { style: { color: C.fg3 } }, note || '…')
             : cur.missing
-              ? h('div', { style: { color: C.fg3 } }, '这一层还没生成。对我说「初始化记忆」，我会跑 memory_init。')
+              ? h('div', { style: { color: C.fg3 } }, '这一层还没生成。对我说「初始化记忆」，我会跑 memory_admin（action: init）。')
               : cur.text
                 ? renderMd(cur.text)
                 : h('div', { style: { color: C.fg3 } }, '(空)'),

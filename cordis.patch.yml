@@ -9,5 +9,5 @@
         # 记忆目录名，相对会话工作区。默认 memory。
         dir: memory
         # 每隔几小时自动把新会话导成 L3_RAW 原文（0 = 关掉）。
-        # 这是「谈过的自动变成文件」的那一环，不开就得手动叫 memory_archive。
+        # 这是「谈过的自动变成文件」的那一环，不开就得手动叫 memory_admin（action: archive）。
         archiveEveryHours: 4

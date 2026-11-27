@@ -59,7 +59,7 @@ const offenders = []
 for (const r of results) {
   if (!/\.md$/.test(r.rel)) continue
   const t = read(path.join(OUT, r.rel))
-  for (const bad of ['memory_recall', 'memory_append', 'memory_build', 'memory_triage']) {
+  for (const bad of ['memory_recall', 'memory_append', 'memory_triage', 'memory_admin']) {
     if (t.includes(bad)) offenders.push(r.rel + ' 含有 ' + bad)
   }
 }
