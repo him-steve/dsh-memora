@@ -328,7 +328,7 @@ export function onboardingState({ root, cfg = {} } = {}) {
   if (steps.doctor === 'done' && !exists(p(dir, FILES.l2))) steps.doctor = 'pending'
   if (steps.tick === 'done' && !exists(path.join(p(dir, DIRS.scripts), 'tick.cmd'))) steps.tick = 'pending'
   const pendingSteps = ONBOARD_STEPS.filter((s) => s.key !== 'scan' && steps[s.key] !== 'done' && steps[s.key] !== 'skipped').map((s) => s.key)
-  return { pending: !done || pendingSteps.length > 0, ...(st || {}), steps, pendingSteps, scanDone: done }
+  return { pending: !done || pendingSteps.length > 0, ...(st || {}), steps, pendingSteps, scanDone: done, scanNeeded: !st || st.scanNeeded !== false }
 }
 
 /** memory_backups/ 里有几份快照 */
@@ -377,11 +377,27 @@ export function stripOnboarding(text) {
 function onboardingBanner(st, live) {
   const left = st && Number(st.remaining) > 0 ? st.remaining : live && Number(live.scanRemaining) > 0 ? live.scanRemaining : null
   const leftLine = left ? `（台账显示还有 ${left} 个会话没扫）` : ''
+  const needScan = !(st && st.scanDone)
   const stepRows = ONBOARD_STEPS.map((s) => {
-    const v = s.key === 'scan' ? (st && st.scanDone ? 'done' : 'pending') : (st && st.steps && st.steps[s.key]) || 'pending'
+    const v = s.key === 'scan' ? (needScan ? 'pending' : 'skipped') : (st && st.steps && st.steps[s.key]) || 'pending'
     const mark = v === 'done' ? '✅' : v === 'skipped' ? '⏭' : '⏳'
     return `- ${mark} ${s.label} —— ${s.hint}`
   })
+
+  // 新工作区：没历史可扫，只剩安装。别拿扫描那套吓人。
+  if (!needScan) {
+    const todo = stepRows.filter((r) => r.startsWith('- ⏳'))
+    if (!todo.length) return ''
+    return [
+      '## ⛔ 首启还差几步安装',
+      '',
+      '历史对话不用扫（这个工作区没有旧记录，靠定期做梦就够），但这几件还没装好：',
+      ...todo,
+      '',
+      '调 `memory_onboarding`（`action: "setup"`）一次做完，别拆成几轮；装完它自己摘掉这段提示。',
+    ].join('\n')
+  }
+
   return [
     '## ⛔ 首启未完成：先把这套记忆装好',
     '',
@@ -952,6 +968,66 @@ export function installScripts(dir) {
   return out
 }
 
+// 「这台机器以前就有人用」的标记：只写一次，之后新开的工作区不用再全量扫描。
+const INSTALL_MARK = '.dsh-mem5.json'
+
+export function installMarkPath() {
+  return path.join(dshHome(), INSTALL_MARK)
+}
+
+// 数一数本机有多少「老」会话（默认 24 小时以前）。只有老用户迁移才值得全量扫。
+function countOldSessions({ hours = 24 } = {}) {
+  const base = path.join(dshHome(), 'sessions')
+  const cutoff = Date.now() - hours * 3600 * 1000
+  let n = 0
+  let wss = []
+  try {
+    wss = fs.readdirSync(base, { withFileTypes: true }).filter((e) => e.isDirectory())
+  } catch {
+    return 0
+  }
+  for (const w of wss) {
+    let sids = []
+    try {
+      sids = fs.readdirSync(path.join(base, w.name), { withFileTypes: true }).filter((e) => e.isDirectory())
+    } catch {
+      continue
+    }
+    for (const sid of sids) {
+      const d = path.join(base, w.name, sid.name)
+      let files = []
+      try {
+        files = fs.readdirSync(d)
+      } catch {
+        continue
+      }
+      for (const f of files) {
+        if (!/\.jsonl(\.zstd)?$/.test(f)) continue
+        try {
+          if (fs.statSync(path.join(d, f)).mtimeMs < cutoff) n++
+        } catch {}
+      }
+    }
+  }
+  return n
+}
+
+// 首启要不要全量扫描：第一次装、且这台机器上确实有 24 小时前的旧对话 → 要。
+export function scanDecision() {
+  const firstTime = !exists(installMarkPath())
+  const oldSessions = firstTime ? countOldSessions() : 0
+  return { firstTime, oldSessions, scanNeeded: firstTime && oldSessions >= 3 }
+}
+
+export function markInstalled(extra = {}) {
+  try {
+    fs.mkdirSync(dshHome(), { recursive: true })
+    if (!exists(installMarkPath())) {
+      fs.writeFileSync(installMarkPath(), JSON.stringify({ installedAt: new Date().toISOString(), ...extra }, null, 2) + LF_LINE, 'utf8')
+    }
+  } catch {}
+}
+
 export function init({ root, cfg = {} } = {}) {
   const dir = memDir(root, cfg)
   const created = []
@@ -991,9 +1067,37 @@ export function init({ root, cfg = {} } = {}) {
     else created.push(rel)
   }
 
-  // 首启引导：没有状态文件就建一份 pending。老工作区（升级上来的）同样要扫一次。
+  // 首启引导：只有「老用户迁移」（机器上有旧对话）才要全量扫描。
+  // 新工作区没必要扫——它本来就没有历史，靠定期做梦（7 天 / 缓冲 20 条）就够了。
+  const decision = scanDecision()
   if (!readOnboarding(dir)) {
-    writeOnboarding(dir, { fullScan: 'pending', startedAt: new Date().toISOString(), doneAt: null, remaining: null, steps: defaultSteps() })
+    const steps = defaultSteps()
+    if (!decision.scanNeeded) steps.scan = 'skipped'
+    writeOnboarding(dir, {
+      fullScan: decision.scanNeeded ? 'pending' : 'done',
+      scanNeeded: decision.scanNeeded,
+      firstTime: decision.firstTime,
+      oldSessions: decision.oldSessions,
+      startedAt: new Date().toISOString(),
+      doneAt: decision.scanNeeded ? null : new Date().toISOString(),
+      remaining: null,
+      steps,
+    })
+  }
+  if (decision.firstTime) markInstalled({ oldSessions: decision.oldSessions, scanNeeded: decision.scanNeeded })
+
+  // 不需要扫描的新工作区：init 当场把三件安装做完，不摆红条、不劳烦用户。
+  if (!decision.scanNeeded) {
+    const st = onboardingState({ root, cfg })
+    if (st.pendingSteps.length) {
+      try {
+        backup({ root, cfg })
+        doctor({ root, cfg })
+        writeTickScript({ root, cfg })
+      } catch {}
+      markOnboarding({ root, cfg, patch: { steps: { scan: 'skipped', backup: 'done', doctor: 'done', tick: 'done' } } })
+      completeOnboarding({ root, cfg })
+    }
   }
 
   // TOPICS 生成

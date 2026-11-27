@@ -125,6 +125,8 @@ const initTool = defineTool({
     const root = resolveRoot(args, exec)
     if (!root) return fail(NO_ROOT)
     const r = mem.init({ root })
+    const onb = r.onboarding || {}
+    const onbScanNeeded = !!onb.pending && !onb.scanDone
     if (scope === 'both') {
       try {
         mem.initGlobal({})
@@ -157,15 +159,25 @@ const initTool = defineTool({
       '问完再补一句：如果这个人以前用过别的 AI（有 AGENTS.md / CLAUDE.md / .cursorrules / NOTES.md），',
       '说一句「导入我原来的记忆」，就调 memory_import 读一遍，按同样的规则分拣进去，别让他重讲一遍。',
       '',
-      '⛔ 还有一件必须做的事：首启一次装好。不做的话记忆是空的，L2/L3 里没东西可查。',
-      '现在 AGENTS.md 顶上已经挂了一条强制提示，每轮都在，直到装完为止——用户先聊别的也别理它，先把这件事说出来。',
-      '**别等用户下指令，也别指望他自己去配**：他是来用工具的，不是来装系统的。你先用一句话说清代价（大概 N 个会话、M 万字），然后直接开工；只有他明确说「先别扫 / 以后再说」才停手。',
-      '按顺序做（中断了先调 memory_onboarding({action:"status"}) 看还差哪步，别从头重来）：',
-      '① memory_archive({all:true}) 反复调到「还没扫过」归零；',
-      '② memory_triage → memory_triage_commit（sessions 填文件名，一批 8 篇），直到未提炼归零；',
-      '③ 扫完别另外点安装：memory_triage_commit 收尾时会自己补做快照、自检、定时脚本（也可以 memory_onboarding({action:"setup"}) 手动来一遍）；',
-      '④ 四项全绿时 commit 自己调 done 摘掉提示；想手动收尾就 memory_onboarding({action:"done"})，它也会先补做完安装再收尾。',
-      '能一口气做完就别拆成几轮。用户中途打断，回来第一句先 status 再接着做；也可以指他去面板「记忆 → 手册 → 第一次用」看流程。',
+      ...(onbScanNeeded
+        ? [
+            '⛔ 还有一件必须做的事：首启一次装好。这台机器上有旧对话（' + (onb.oldSessions || '若干') + ' 个会话是 24 小时前的），',
+            '把它们扫一遍，记忆才有东西可查；不扫的话 L2/L3 是空的。',
+            '现在 AGENTS.md 顶上已经挂了一条强制提示，每轮都在，直到装完为止——用户先聊别的也别理它，先把这件事说出来。',
+            '**别等用户下指令，也别指望他自己去配**：他是来用工具的，不是来装系统的。你先用一句话说清代价（大概 N 个会话、M 万字），然后直接开工；只有他明确说「先别扫 / 以后再说」才停手。',
+            '按顺序做（中断了先调 memory_onboarding({action:"status"}) 看还差哪步，别从头重来）：',
+            '① memory_archive({all:true}) 反复调到「还没扫过」归零；',
+            '② memory_triage → memory_triage_commit（sessions 填文件名，一批 8 篇），直到未提炼归零；',
+            '③ 扫完别另外点安装：memory_triage_commit 收尾时会自己补做快照、自检、定时脚本（也可以 memory_onboarding({action:"setup"}) 手动来一遍）；',
+            '④ 四项全绿时 commit 自己调 done 摘掉提示；想手动收尾就 memory_onboarding({action:"done"})，它也会先补做完安装再收尾。',
+            '能一口气做完就别拆成几轮。用户中途打断，回来第一句先 status 再接着做；也可以指他去面板「记忆 → 手册 → 第一次用」看流程。',
+          ]
+        : [
+            '这个工作区是新开的，没有旧对话要扫——全量扫描对它没意义，别去扫。',
+            '快照、自检、定时脚本 init 已经顺手装好了（memory_backups/、memory/scripts/tick.*），首启就算完成。',
+            '之后正常用：每 7 天、或缓冲满 20 条，做一次梦（memory_triage → memory_triage_commit）就够了。',
+            '只有一种情况要回头扫：用户以前在别的机器/别的工具里攒了记录，或者他明确说「把我以前的对话全导一遍」。',
+          ]),
       '',
       '这三件都在本地做，不联网。有两处要人点头才动：定时脚本只生成 tick.cmd/tick.sh，不自动注册计划任务；memory_archive 默认扫 $DSH_HOME/sessions 下所有工作区，会把别的项目的对话也导进来——用户只要本工作区就说一声。',
       '',
@@ -438,7 +450,7 @@ const onboardingTool = defineTool({
       mem.ONBOARD_STEPS.filter((s) => s.key !== 'scan').map((s) => `  ${icon(st.steps[s.key])} ${s.label}`)
 
     if (action === 'reset') {
-      mem.markOnboarding({ root, patch: { fullScan: 'pending', doneAt: null, remaining: null, steps: mem.defaultSteps() } })
+      mem.markOnboarding({ root, patch: { fullScan: 'pending', scanNeeded: true, doneAt: null, remaining: null, steps: mem.defaultSteps() } })
       mem.build({ root, live: { scanRemaining: scanNow().remaining } })
       return '已重新打开首启引导：AGENTS.md 顶上又有强制提示了。做完再调 memory_onboarding({action:"done"})。'
     }
@@ -527,7 +539,9 @@ const onboardingTool = defineTool({
 
     const out = [
       st.pending ? '首启引导：未完成，AGENTS.md 顶上正挂着强制提示。' : '首启引导：已完成（提示已摘掉）。',
-      st.scanDone || (sc.remaining === 0 && pendingTotal === 0)
+      st.scanNeeded === false && st.scanDone
+        ? '  ⏭ 全量扫描：不需要（这个工作区是新的，没有旧对话）'
+        : st.scanDone || (sc.remaining === 0 && pendingTotal === 0)
         ? '  ✅ 全量扫描历史对话（扫完，提炼完）'
         : sc.remaining > 0
           ? `  ⏳ 全量扫描历史对话（还剩 ${sc.remaining} 个会话没导出）`
