@@ -38,7 +38,7 @@ ok('AGENTS.md 被创建', r1.agents.action === 'created' && fs.existsSync(path.j
 
 const r2 = mem.init({ root: ROOT })
 ok('二次 init 全跳过', r1.created.length > 0 && r2.created.length === 0, JSON.stringify(r2.created))
-ok('AGENTS.md 二次不覆盖', r2.agents.action === 'unchanged' || r2.agents.action === 'present')
+ok('AGENTS.md 二次不覆盖', ['unchanged','present','kept'].includes(r2.agents.action))
 
 console.log('\n[3] 幂等：空文件不被当不存在')
 fs.writeFileSync(path.join(ROOT,'memory','L0_RECENT.md'), '', 'utf8')

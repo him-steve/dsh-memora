@@ -4,3 +4,5 @@ memory/
 .DS_Store
 memory_backups/
 *.lock
+HANDOFF.md
+PROJECT_NOTES.md
