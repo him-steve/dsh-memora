@@ -1,6 +1,6 @@
 # dsh-memora
 
-给 DSH 的分层记忆：工作区里几个 Markdown 文件，每轮只注入约 1.3 KB，其余按需检索。
+给 DSH 的分层记忆：工作区里几个 Markdown 文件，每轮只注入约 1.4 KB，其余按需检索。
 
 [![release](https://img.shields.io/github/v/release/him-steve/dsh-memora?label=release)](https://github.com/him-steve/dsh-memora/releases)
 [![license](https://img.shields.io/github/license/him-steve/dsh-memora?label=license)](LICENSE)
