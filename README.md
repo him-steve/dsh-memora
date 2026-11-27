@@ -45,7 +45,7 @@ dsh web
 
 或在 DSH 里让 AI 安装 `github:him-steve/dsh-memora`，或在插件市场搜索 `dsh-memora`。
 
-文件版（不需要插件）：下载 `dsh-memora-v0.1.0-plain.zip`，解压到工作区任意位置，对 AI 说一句「请阅读 `dsh-memora-plain/README.md` 的「AI 自动接入规范」，把分层记忆接入当前工作区」。Agent 自行放置 `memory/`、挂载规则入口（`AGENTS.md` > `CLAUDE.md` > `.cursorrules` > `.windsurfrules`）、加载 L1 并回报。任何能读写文件的 AI 工具均可使用；作者仅在 DSH 上实测。
+文件版（不需要插件）：下载 `dsh-memora-v0.1.0-plain.zip`，把压缩包直接发给 AI，附一句「按 `README.md` 的「AI 自动接入规范」把这套记忆装到当前工作区」。Agent 自行取文件、放置 `memory/`、挂载规则入口（`AGENTS.md` > `CLAUDE.md` > `.cursorrules` > `.windsurfrules`）、加载 L1 并回报。任何能读写文件的 AI 工具均可使用；作者仅在 DSH 上实测。
 
 ## 用
 
