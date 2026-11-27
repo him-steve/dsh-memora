@@ -33,7 +33,7 @@ const mother = mkRoot('mother')
 const mdir = path.join(mother, 'memory')
 fs.mkdirSync(mdir, { recursive: true })
 fs.writeFileSync(path.join(mdir, 'L1_CORE_MEMORY.md'), '# 我的规矩\n\n- 别哄我。\n', 'utf8')
-fs.writeFileSync(path.join(mdir, 'L2_KNOWLEDGE.md'), '# L2\n\n## 一、设备\n\n- 路由器 192.0.2.10\n', 'utf8')
+fs.writeFileSync(path.join(mdir, 'L2_KNOWLEDGE.md'), '# L2\n\n## 一、设备\n\n- 路由器 192.0.2.1\n', 'utf8')
 fs.writeFileSync(path.join(mdir, 'L3_ARCHIVE_MEMORY.md'), '# L3\n\n## 2026-11-01 换路由器\n\n- 理由是旧的不稳。\n', 'utf8')
 const motherAgents = '# 工作区记忆\n\n- 自称本鲸。\n'
 fs.writeFileSync(path.join(mother, 'AGENTS.md'), motherAgents, 'utf8')

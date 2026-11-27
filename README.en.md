@@ -47,7 +47,7 @@ LLMs carry no cross-session state. Writing conclusions to files and injecting on
 
 ### Synonym hooks
 
-`memory/recall_map.json` groups terms that mean the same thing. A hit on any member retrieves the whole group: asking "pve" reaches an entry that only says `192.0.2.10`.
+`memory/recall_map.json` groups terms that mean the same thing. A hit on any member retrieves the whole group: asking "pve" reaches an entry that only says `192.0.2.20`.
 
 ### Global layer
 

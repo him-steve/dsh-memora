@@ -14,7 +14,7 @@ export function seedOldSessions(home, n = 3, wsRoot = null) {
     const lines = [
       JSON.stringify({ type: 'session', id: sid, createdAt: 1700000000000 }),
       JSON.stringify({ type: 'user/message', seq: 1, time: 1700000000000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '老对话 ' + i + '：之前问过路由器的事' }] } }),
-      JSON.stringify({ type: 'assistant/message', seq: 2, time: 1700000001000, data: { message: { content: [{ type: 'text', text: '答：换成 192.0.2.10。' }] } } }),
+      JSON.stringify({ type: 'assistant/message', seq: 2, time: 1700000001000, data: { message: { content: [{ type: 'text', text: '答：换成 192.0.2.1。' }] } } }),
     ]
     const f = path.join(d, sid + '.jsonl')
     fs.writeFileSync(f, lines.join('\n') + '\n')

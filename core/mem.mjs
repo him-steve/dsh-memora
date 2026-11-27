@@ -1764,7 +1764,7 @@ export function recall({ root, cfg = {}, query = '', limit = 40, includeRaw = fa
   if (!terms.length) terms.push(needle)
 
   // 同义词钩子（memory/recall_map.json）：一组词互为别名，命中任意一个就整组当探针。
-  // 无此映射时，「我那台 pve 咋了」无法命中仅含 192.168.1.10 的行。
+  // 无此映射时，「我那台 pve 咋了」无法命中仅含 192.0.2.20 的行。
   for (const [head, group] of Object.entries(readRecallMap(dir))) {
     if (String(head).startsWith('_')) continue
     const words = [head, ...(Array.isArray(group) ? group : [])].map((x) => String(x).toLowerCase()).filter(Boolean)

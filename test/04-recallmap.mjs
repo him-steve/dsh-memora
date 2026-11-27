@@ -26,14 +26,14 @@ fs.writeFileSync(path.join(root, 'memory', 'L2_KNOWLEDGE.md'), [
   '# L2 热知识',
   '',
   '## 二、设备与环境',
-  '- 内网主机 192.0.2.10 跑着虚拟机，内存 64G',
-  '- 打印机在 192.0.2.10，名字是 HP-M404',
+  '- 内网主机 192.0.2.20 跑着虚拟机，内存 64G',
+  '- 打印机在 192.0.2.30，名字是 HP-M404',
   '',
 ].join('\n'), 'utf8')
 
-fs.writeFileSync(mapFile, JSON.stringify({ _说明: 'test', pve: ['PVE', 'proxmox', '192.0.2.10'] }, null, 2), 'utf8')
+fs.writeFileSync(mapFile, JSON.stringify({ _说明: 'test', pve: ['PVE', 'proxmox', '192.0.2.20'] }, null, 2), 'utf8')
 const r1 = mem.recall({ root, query: 'pve 那台机器还有多少内存' })
-ok('命中只写了 IP 的那行', r1.hits.length > 0 && r1.hits[0].text.includes('192.0.2.10'), JSON.stringify(r1.hits.slice(0, 2)))
+ok('命中只写了 IP 的那行', r1.hits.length > 0 && r1.hits[0].text.includes('192.0.2.20'), JSON.stringify(r1.hits.slice(0, 2)))
 ok('terms 里扩出 proxmox', r1.terms.map((t) => t.toLowerCase()).includes('proxmox'), r1.terms.join(','))
 
 fs.writeFileSync(mapFile, JSON.stringify({ _说明: '空' }, null, 2), 'utf8')

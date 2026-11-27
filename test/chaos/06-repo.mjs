@@ -69,8 +69,14 @@ const run = (args, opts = {}) => spawnSync(NODE, args, { cwd: PROJ, encoding: 'u
     walk(d);
   }
   const hits = [];
+  const patterns = [
+    /ghp_[A-Za-z0-9]{30,}/,          // GitHub token
+    /(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}/, // 内网地址
+    /C:[\/](?:Users|temp)/i,        // 本机绝对路径
+    /@localhost/i,
+  ];
   for (const [f, t] of all) {
-    if (new RegExp(['REDACTED','192\.168\.31\.200','user@example.com'].join('|')).test(t)) hits.push(f);
+    if (patterns.some((re) => re.test(t))) hits.push(f);
   }
   rec('仓库无私人信息', '高', hits.length === 0 ? 'ok' : 'FAIL', hits.length ? '命中：' + hits.join(',') : `扫了 ${all.length} 个文件`);
 }
