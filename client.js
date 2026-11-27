@@ -701,12 +701,14 @@ window.__ModuleLoader__.load({
                   background: mix(C.err, 8), border: '1px solid ' + mix(C.err, 26), color: C.err,
                 },
               },
-              h('span', { style: { fontWeight: 700 } }, '记忆还没成型'),
+              h('span', { style: { fontWeight: 700 } }, '首启没做完'),
               h(
                 'span',
                 { style: { color: C.fg2 } },
                 onb.fullScan === 'pending'
-                  ? '首启全量扫描没做，L2/L3 还是空的。说「开始全量扫描」，让它把历史对话扫一遍。'
+                  ? ((byKey.l2 && byKey.l2.bytes > 200) || (byKey.l3 && byKey.l3.bytes > 200)
+                      ? '首启全量扫描还没跑：已有的记忆照常能用，但历史对话还没进原文库。说「开始全量扫描」可以补上。'
+                      : '首启全量扫描没做，L2/L3 还是空的。说「开始全量扫描」，让它把历史对话扫一遍。')
                   : '历史对话扫完了，还差 ' + onbPendingSteps + ' 项安装（快照 / 自检 / 定时脚本）。说「把它装好」，一次做完。',
               ),
             )
