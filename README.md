@@ -129,29 +129,38 @@ AGENTS.md               一段带版本号的记忆导航
 
 做梦必须由模型做：归纳是语义判断，插件不会调 LLM。插件只管备料和落盘。
 
-## 第一次用：全量扫描是强制的
+## 第一次用：一次装好，断了能补
 
 刚装上的记忆是空的——L1 只有模板，L2/L3 什么都没有。不扫历史对话，它永远只能记住「从今天起」的事。
 
-所以第一次初始化之后，`AGENTS.md` 的记忆段顶上会挂一条强制提示：
+所以第一次初始化之后，`AGENTS.md` 的记忆段顶上会挂一条清单式提示，**每轮都在**，优先级高于你眼下让它做的别的事（除非你说「先别扫，我要救火」）：
 
 ```
-## ⛔ 首启未完成：全量扫描
+## ⛔ 首启未完成：先把这套记忆装好
+  ⏳ 全量扫描历史对话
+  ⏳ 打一份记忆快照
+  ⏳ 跑一遍自检
+  ⏳ 生成定时导出脚本
 ```
 
-这条提示**每轮都在**，优先级高于你眼下让它做的别的事（除非你说「先别扫，我要救火」）。它只在两件事都归零后才会消失：所有会话都扫过、所有原文都提炼完。
+它只在四步都做完后才消失。你点一次头，模型按顺序一次做完（不用你记流程）：
 
-流程（模型自己会推，你不用记）：
-
-1. `memory_archive({ all: true })` 把 `~/.dsh/sessions` 里的历史会话解成原文，一轮 1000 个，没扫完接着调
-2. 循环 `memory_triage` / `memory_triage_commit`，一批 8 篇把原文归纳进 L2/L3
-3. 全零后 `memory_onboarding({ action: 'done' })` 收尾，提示自动从 `AGENTS.md` 摘掉
+| 步骤 | 调用 | 作用 |
+| --- | --- | --- |
+| ① 扫描 | `memory_archive({ all: true })` 反复调到「还没扫过」归零 | 把 `~/.dsh/sessions` 的历史会话解成 `memory/L3_RAW/` 原文 |
+| ② 提炼 | 循环 `memory_triage` / `memory_triage_commit`，一批 8 篇 | 原文归纳进 L2（事实）和 L3（历史决策） |
+| ③ 安装 | `memory_onboarding({ action: 'setup' })` | 一次做完**快照**（`memory_backups/<时间戳>/`）、**自检**（十来项 PASS/FAIL）、**定时脚本**（`memory/scripts/tick.cmd` / `tick.sh`） |
+| ④ 收尾 | `memory_onboarding({ action: 'done' })` | 核对全部归零后摘掉提示 |
 
 **成本**：一个会话解成原文大约几十 KB，100 个会话是 7 MB 上下，模型读一遍是几十万 token 级。所以第一步它会先把「多少个会话、大概多少内容」报给你，再开工。
 
-想中途停：直接说「今天先扫到这」，进度记在 `memory/.onboarding.json`，下次自动接着扫，不会重头来。
+**中途断了不用重来**：进度和每一步的勾记在 `memory/.onboarding.json`。说一句「接着装」，模型先调 `memory_onboarding({ action: 'status' })` 看还差哪步——已经扫过的会话不会再解一遍，已打勾的安装项也跳过。
 
-想重新打开提示（比如换了台机器要重扫）：`memory_onboarding({ action: 'reset' })`。
+**有不想装的项**：`memory_onboarding({ action: 'skip', step: 'tick' })` 标掉，不挡收尾。定时脚本只生成文件，**不会自动注册计划任务**；想让它跑，自己去任务计划程序（Windows）或 `crontab -e`（Linux/macOS）挂上。
+
+**自检随时能查**：`memory_onboarding({ action: 'status' })` 看清单，或 `doctor` 逐项看（L1 是否超预算、`AGENTS.md` 和 L1 是否同步、`recall_map.json` 有没有坏、有没有快照……）。
+
+**想重新打开提示**（比如换了台机器要重扫）：`memory_onboarding({ action: 'reset' })`。
 
 老工作区（升级上来的、没有 `.onboarding.json` 的）也算未完成——因为历史对话确实还没进记忆。已经扫过的，跑一次 `memory_onboarding({ action: 'done' })` 就摘掉。
 

@@ -151,6 +151,27 @@ temp_new_memory.log   ← 我收尾时 append 的缓冲
 
 处理完：清缓冲、`--mark` 打台账、L0 内化归档。
 
+### 3.4 首启引导：一次装好，断了能补
+
+新用户的记忆是空的，不扫历史就永远只记得「从今天起」。所以首启不是一句提醒，是一个**四步状态机**：
+
+| 步骤 | key | 归零判据 |
+|---|---|---|
+| 全量扫描历史对话 | `scan` | `archive.scanState().remaining === 0` |
+| 打记忆快照 | `backup` | `memory_backups/<时间戳>/` 存在 |
+| 跑一遍自检 | `doctor` | `doctor().ok === true` |
+| 生成定时导出脚本 | `tick` | `memory/scripts/tick.cmd` 存在 |
+
+三条设计约束：
+
+1. **提示写进 AGENTS.md**，不是写进工具返回。工具返回只活一轮；AGENTS.md 每轮都进上下文，所以状态机里只要还有未完成项，模型每轮都被提醒一次——用户随口聊别的也压不掉它。
+2. **状态单独存 `memory/.onboarding.json`**（`fullScan` + `steps` 逐项 `pending|done|skipped|failed`）。中断后 `status` 就能算出「还差哪步」，已经扫过的会话靠台账跳过，不会重扫。`skip` 只标跳过、不挡收尾；`failed` 仍算未完成，逼着重试或显式跳过。
+3. **`done` 有门禁**：`pendingTotal > 0 || remaining > 0 || pendingSteps.length > 0` 一律拒绝并列出还差什么。只有全清零才摘提示并重建 AGENTS.md。`triage_commit` 也会在台账全零但安装没做完时拒绝自动收尾。
+
+提示的剩余数是**活的**：`memory_archive` 每跑一轮就把新的 `remaining` 通过 `build({ live })` 写回 AGENTS.md 顶部，模型每轮看到的数字就是当前真实进度。
+
+不联网、不自动注册计划任务：`setup` 只生成 `tick.cmd`/`tick.sh`，挂不挂由用户自己决定。
+
 ## 4 铁律（照抄）
 
 1. 会话进行中**只**允许 append 缓冲，绝不改 L1/L2

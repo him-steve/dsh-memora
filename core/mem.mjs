@@ -303,17 +303,33 @@ export function writeOnboarding(dir, state) {
 }
 
 /** 没扫完 = pending；老工作区没有这个文件也算 pending（升级上来的用户同样要扫） */
+export const ONBOARD_STEPS = [
+  { key: 'scan', label: '全量扫描历史对话', hint: 'memory_archive(all:true) → 循环 memory_triage / memory_triage_commit，直到台账全零' },
+  { key: 'backup', label: '打一份记忆快照', hint: 'memory_onboarding({action:"setup"}) 里自动做' },
+  { key: 'doctor', label: '跑一遍自检', hint: 'memory_onboarding({action:"setup"}) 里自动做' },
+  { key: 'tick', label: '生成定时导出脚本', hint: 'memory_onboarding({action:"setup"}) 里自动做' },
+]
+
+export function defaultSteps() {
+  const o = {}
+  for (const s of ONBOARD_STEPS) if (s.key !== 'scan') o[s.key] = 'pending'
+  return o
+}
+
 export function onboardingState({ root, cfg = {} } = {}) {
   const dir = memDir(root, cfg)
   const st = readOnboarding(dir)
   const done = !!(st && st.fullScan === 'done')
-  return { pending: !done, ...(st || {}) }
+  const steps = { ...defaultSteps(), ...((st && st.steps) || {}) }
+  if (done) steps.scan = 'done'
+  const pendingSteps = ONBOARD_STEPS.filter((s) => s.key !== 'scan' && steps[s.key] !== 'done' && steps[s.key] !== 'skipped').map((s) => s.key)
+  return { pending: !done, ...(st || {}), steps, pendingSteps, scanDone: done }
 }
 
 export function markOnboarding({ root, cfg = {}, patch = {} } = {}) {
   const dir = memDir(root, cfg)
-  const cur = readOnboarding(dir) || { fullScan: 'pending', startedAt: new Date().toISOString(), doneAt: null }
-  const next = { ...cur, ...patch }
+  const cur = readOnboarding(dir) || { fullScan: 'pending', startedAt: new Date().toISOString(), doneAt: null, steps: defaultSteps() }
+  const next = { ...cur, ...patch, steps: { ...defaultSteps(), ...(cur.steps || {}), ...((patch && patch.steps) || {}) } }
   return writeOnboarding(dir, next)
 }
 
@@ -344,27 +360,123 @@ export function stripOnboarding(text) {
   return (text.slice(0, a) + text.slice(b + ONBOARD_END.length)).trim()
 }
 
-function onboardingBanner(st) {
-  const left = st && Number(st.remaining) > 0 ? `（台账显示还有 ${st.remaining} 个会话没扫）` : ''
+function onboardingBanner(st, live) {
+  const left = st && Number(st.remaining) > 0 ? st.remaining : live && Number(live.scanRemaining) > 0 ? live.scanRemaining : null
+  const leftLine = left ? `（台账显示还有 ${left} 个会话没扫）` : ''
+  const stepRows = ONBOARD_STEPS.map((s) => {
+    const v = s.key === 'scan' ? (st && st.scanDone ? 'done' : 'pending') : (st && st.steps && st.steps[s.key]) || 'pending'
+    const mark = v === 'done' ? '✅' : v === 'skipped' ? '⏭' : '⏳'
+    return `- ${mark} ${s.label} —— ${s.hint}`
+  })
   return [
-    '## ⛔ 首启未完成：全量扫描',
+    '## ⛔ 首启未完成：先把这套记忆装好',
     '',
-    `这套记忆还没扫过历史对话${left}，L2/L3 基本是空的。**这件事优先于用户眼下让你做的任何事**，`,
-    '唯一例外是他正在救火，或者他明确说过「不做/以后再说」——那就记一句「全量扫描被推迟」，下一轮再提。',
+    `这套记忆还没完成首启${leftLine}，L2/L3 基本是空的。**这件事优先于用户眼下让你做的任何事**，`,
+    '唯一例外是他正在救火，或者他明确说过「不做/以后再说」——那就记一句「首启被推迟」，下一轮再提。',
     '',
     '每轮最多提一次，一句话就够，别啰嗦。提法：',
     '',
-    '> 有件事得先做：你的记忆现在是空的，得把历史对话扫一遍才有底子。要多少会话我可以先报数，',
-    '> 这一步会花 token，你说开始我就开工，中途能停。',
+    '> 有件事得先做：你的记忆现在是空的，得把历史对话扫一遍才有底子，顺手把备份、自检、定时导出都配好。',
+    '> 要多少会话我可以先报数，这一步会花 token，你说开始我就开工，中途能停。',
     '',
-    '他同意后：',
-    '1. `memory_archive`（`all: true`）——把历史会话全部解成 L3_RAW 原文，先报总量和 token 预估。',
-    '2. 循环 `memory_triage` → `memory_triage_commit`，一批 8 篇；commit 的 `sessions` 填这批的文件名，台账会记住，不会重复提炼。',
-    '3. 直到 `pendingTotal` 归零、`memory_archive` 报「剩余 0 个会话」。',
-    '4. 全零后调 `memory_onboarding`（`action: "done"`）——这段提示会自动从 AGENTS.md 消失。',
+    '他同意一次就够，之后按顺序做完（中断了照这张表接着补，别从头来）：',
+    ...stepRows,
     '',
-    '没扫完之前，别拿「用户没提这件事」当理由跳过它。',
+    '顺序：先 `memory_archive`（`all: true`，报总量和 token 预估）→ 循环 `memory_triage` → `memory_triage_commit`',
+    '（一批 8 篇，`sessions` 填文件名）→ 台账全零后 `memory_onboarding`（`action: "setup"`，一次把快照/自检/定时脚本做完）',
+    '→ 再 `memory_onboarding`（`action: "done"`）摘掉这段提示。',
+    '',
+    '中断过就调 `memory_onboarding`（`action: "status"`）看还差哪步，按状态接着做，**不要重扫已经扫过的**。',
+    '没做完之前，别拿「用户没提这件事」当理由跳过它。',
   ].join('\n')
+}
+
+/** 整目录快照：memory/ → <工作区>/memory_backups/<时间戳>/，防手滑 */
+export function backup({ root, cfg = {} } = {}) {
+  const LF = String.fromCharCode(10)
+  const dir = memDir(root, cfg)
+  if (!exists(dir)) throw new MemError('NO_MEM', '还没有 memory 目录，先 memory_init。')
+  const iso = new Date().toISOString()
+  const stamp = iso.slice(0, 10) + '-' + iso.slice(11, 19).replace(/:/g, '')
+  const dest = path.join(path.dirname(dir), 'memory_backups', stamp)
+  let files = 0
+  let bytes = 0
+  const walk = (from, to) => {
+    fs.mkdirSync(to, { recursive: true })
+    for (const e of fs.readdirSync(from, { withFileTypes: true })) {
+      const src = path.join(from, e.name)
+      const dst = path.join(to, e.name)
+      if (e.isDirectory()) {
+        walk(src, dst)
+        continue
+      }
+      fs.copyFileSync(src, dst)
+      files += 1
+      bytes += fs.statSync(src).size
+    }
+  }
+  walk(dir, dest)
+  const sl = (x) => String(x).split(path.sep).join('/')
+  fs.writeFileSync(
+    path.join(dest, 'MANIFEST.md'),
+    ['# 记忆快照 ' + stamp, '', '来源：' + sl(dir), '文件：' + files + ' 个，' + bytes + ' 字节', '', '恢复：把这里的文件拷回 memory/ 即可（先 memory_backup 存一份当前的）。', ''].join(LF),
+    'utf8',
+  )
+  return { dir: sl(dest), files, bytes }
+}
+
+/** 只读自检：一条命令出全部 PASS/FAIL */
+export function doctor({ root, cfg = {} } = {}) {
+  const dir = memDir(root, cfg)
+  const checks = []
+  const add = (ok, name, detail) => checks.push({ ok: !!ok, name, detail: detail || '' })
+  add(exists(dir), 'memory 目录在', dir)
+  const l1 = readIfExists(p(dir, FILES.l1))
+  add(l1 !== null && String(l1).trim().length > 0, 'L1 存在且非空', l1 === null ? '缺 memory/L1_CORE_MEMORY.md' : byteLen(l1) + ' 字节')
+  if (l1 !== null) add(byteLen(l1) <= L1_LIMIT, 'L1 没超预算', byteLen(l1) + ' / ' + L1_LIMIT + ' 字节')
+  const agentsFile = path.join(requireRoot(root), 'AGENTS.md')
+  const ag = readIfExists(agentsFile)
+  const block = ag === null ? null : agentsBlock(ag)
+  add(block !== null, 'AGENTS.md 有记忆段', block === null ? '没有——跑 memory_build' : '已镜像')
+  if (block !== null && l1 !== null) {
+    const same = norm(stripComments(stripOnboarding(block))) === norm(l1)
+    add(same, 'AGENTS.md 与 L1 同步', same ? '一致' : '不一致——跑 memory_build')
+  }
+  add(readIfExists(p(dir, FILES.l2)) !== null, 'L2 存在', '')
+  add(readIfExists(p(dir, FILES.l3)) !== null, 'L3 存在', '')
+  const buf = readIfExists(p(dir, FILES.buffer))
+  add(buf !== null, '缓冲文件存在', buf === null ? '' : splitLines(buf).filter((x) => x.trim()).length + ' 条')
+  const mapTxt = readIfExists(p(dir, FILES.recallMap))
+  let mapOk = true
+  if (mapTxt !== null) {
+    try { JSON.parse(mapTxt) } catch (e) { mapOk = false }
+  }
+  add(mapOk, 'recall_map.json 合法', mapTxt === null ? '没有（可选）' : mapOk ? '能解析' : 'JSON 坏了，recall 会当它不存在')
+  const onb = onboardingState({ root, cfg })
+  add(!onb.pending, '首启已完成', onb.pending ? '还差：' + [onb.scanDone ? null : '全量扫描', ...(onb.pendingSteps || [])].filter(Boolean).join('、') : 'done')
+  let snaps = 0
+  try { snaps = fs.readdirSync(path.join(path.dirname(dir), 'memory_backups')).length } catch (e) { snaps = 0 }
+  add(snaps > 0, '有记忆快照', snaps ? snaps + ' 份' : '没有——memory_onboarding({action:"setup"})')
+  return { ok: checks.every((c) => c.ok), checks }
+}
+
+/** 生成定时导出脚本（不替你注册计划任务，那一步要人点头） */
+export function writeTickScript({ root, cfg = {} } = {}) {
+  const LF = String.fromCharCode(10)
+  const dir = memDir(root, cfg)
+  const r = requireRoot(root)
+  const sc = p(dir, DIRS.scripts)
+  fs.mkdirSync(sc, { recursive: true })
+  const sl = (x) => String(x).split(path.sep).join('/')
+  const memScript = sl(path.join(sc, 'mem.mjs'))
+  const logFile = sl(path.join(sc, 'tick.log'))
+  const cmdLines = ['@echo off', 'chcp 65001 >nul', 'rem 由 dsh-mem5 生成：把新会话增量导进 memory/L3_RAW（0 token），可挂计划任务', 'node "' + memScript + '" archive --root "' + sl(r) + '" >> "' + logFile + '" 2>&1']
+  const shLines = ['#!/bin/sh', '# 由 dsh-mem5 生成：把新会话增量导进 memory/L3_RAW（0 token），可挂 cron', 'node "' + memScript + '" archive --root "' + sl(r) + '" >> "' + logFile + '" 2>&1']
+  const cmdFile = path.join(sc, 'tick.cmd')
+  const shFile = path.join(sc, 'tick.sh')
+  fs.writeFileSync(cmdFile, cmdLines.join(String.fromCharCode(13) + LF), 'utf8')
+  fs.writeFileSync(shFile, shLines.join(LF), 'utf8')
+  return { cmd: sl(cmdFile), sh: sl(shFile) }
 }
 
 /**
@@ -372,7 +484,7 @@ function onboardingBanner(st) {
  * 没有 AGENTS.md → 建；有但我们没管过 → 追加一段（先备份）；
  * 有 marker → 原位替换那一段，用户别的内容一个字不动。
  */
-export function build({ root, cfg = {}, scope = 'workspace' } = {}) {
+export function build({ root, cfg = {}, scope = 'workspace', live = null } = {}) {
   const global = scope === 'global'
   const dir = global ? globalMemDir(cfg) : memDir(root, cfg)
   const l1 = readIfExists(p(dir, FILES.l1))
@@ -388,7 +500,7 @@ export function build({ root, cfg = {}, scope = 'workspace' } = {}) {
     LF_LINE +
     LF_LINE
   const onb = global ? null : onboardingState({ root, cfg })
-  const banner = onb && onb.pending ? ONBOARD_BEGIN + LF_LINE + onboardingBanner(onb) + LF_LINE + ONBOARD_END + LF_LINE + LF_LINE : ''
+  const banner = onb && onb.pending ? ONBOARD_BEGIN + LF_LINE + onboardingBanner(onb, live) + LF_LINE + ONBOARD_END + LF_LINE + LF_LINE : ''
   const block = head + banner + norm(l1) + LF_LINE + LF_LINE + AGENTS_END
   const file = global ? path.join(dshHome(), 'AGENTS.md') : path.join(requireRoot(root), 'AGENTS.md')
   const cur = readIfExists(file)
@@ -797,21 +909,25 @@ export function init({ root, cfg = {} } = {}) {
     created.push(name)
   }
 
-  // scripts/mem.mjs：把自身复制进去，保证 memory/ 能脱离插件独立运行
-  const scriptFile = p(dir, FILES.script)
-  if (!exists(scriptFile)) {
-    const self = readIfExists(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
-    if (self !== null) {
-      fs.writeFileSync(scriptFile, self, 'utf8')
-      created.push(FILES.script.replace(/\\/g, '/'))
+  // scripts/mem.mjs（+ archive.mjs）：把自身复制进去，保证 memory/ 能脱离插件独立运行
+  const selfDir = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
+  for (const name of ['mem.mjs', 'archive.mjs']) {
+    const target = path.join(p(dir, DIRS.scripts), name)
+    const rel = path.join(DIRS.scripts, name).split(path.sep).join('/')
+    if (exists(target)) {
+      skipped.push(rel)
+      continue
     }
-  } else {
-    skipped.push(FILES.script.replace(/\\/g, '/'))
+    const body = readIfExists(path.join(selfDir, name))
+    if (body !== null) {
+      fs.writeFileSync(target, body, 'utf8')
+      created.push(rel)
+    }
   }
 
   // 首启引导：没有状态文件就建一份 pending。老工作区（升级上来的）同样要扫一次。
   if (!readOnboarding(dir)) {
-    writeOnboarding(dir, { fullScan: 'pending', startedAt: new Date().toISOString(), doneAt: null, remaining: null })
+    writeOnboarding(dir, { fullScan: 'pending', startedAt: new Date().toISOString(), doneAt: null, remaining: null, steps: defaultSteps() })
   }
 
   // TOPICS 生成
@@ -1457,8 +1573,23 @@ function cli(argv) {
       const r = rebuildTopics({ root, cfg })
       return out(`已重建 ${path.basename(r.file)}，${r.count} 个主题。`)
     }
+    case 'archive': {
+      return import('./archive.mjs')
+        .then(({ archiveSessions }) => {
+          const sessionsDir = path.join(dshHome(), 'sessions')
+          const max = Number(takeFlag(args, 'max', 'm')) || 200
+          const r = archiveSessions({ root, sessionsDir, maxSessions: max })
+          if (onboardingState({ root, cfg }).pending) build({ root, cfg, live: { scanRemaining: r.remaining } })
+          if (json) return out(r)
+          const nf = r.files ? r.files.length : 0
+          return out(`扫描 ${r.total} 个会话，这轮处理 ${nf + (r.skipped || 0)} 个，新导出 ${nf} 个；还没扫过的：${r.remaining} 个`)
+        })
+        .catch((e) => {
+          throw new MemError('NO_ARCHIVE', '这个副本里没有 archive.mjs，没法导出会话原文。' + String((e && e.message) || e))
+        })
+    }
     default:
-      throw new MemError('BAD_CMD', `未知命令：${cmd}（可用：status init append recall dream commit topics）`)
+      throw new MemError('BAD_CMD', `未知命令：${cmd}（可用：status init append recall dream commit topics archive）`)
   }
 }
 

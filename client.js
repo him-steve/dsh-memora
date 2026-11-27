@@ -512,8 +512,11 @@ window.__ModuleLoader__.load({
           h('span', { style: { marginLeft: 'auto', color: C.err, fontSize: 10.5 } }, '诊断: ' + runtime.probe.error),
       );
 
+      const onbPendingSteps = onb && Array.isArray(onb.steps)
+        ? Object.keys(onb.steps).filter((k) => k !== 'scan' && onb.steps[k] !== 'done' && onb.steps[k] !== 'skipped').length
+        : 0;
       const onbBar =
-        onb && onb.fullScan === 'pending'
+        onb && (onb.fullScan === 'pending' || onbPendingSteps > 0)
           ? h(
               'div',
               {
@@ -524,7 +527,13 @@ window.__ModuleLoader__.load({
                 },
               },
               h('span', { style: { fontWeight: 700 } }, '记忆还没成型'),
-              h('span', { style: { color: C.fg2 } }, '首启全量扫描没做，L2/L3 还是空的。说「开始全量扫描」，让它把历史对话扫一遍。'),
+              h(
+                'span',
+                { style: { color: C.fg2 } },
+                onb.fullScan === 'pending'
+                  ? '首启全量扫描没做，L2/L3 还是空的。说「开始全量扫描」，让它把历史对话扫一遍。'
+                  : '历史对话扫完了，还差 ' + onbPendingSteps + ' 项安装（快照 / 自检 / 定时脚本）。说「把它装好」，一次做完。',
+              ),
             )
           : null;
 

@@ -157,19 +157,23 @@ const initTool = defineTool({
       '问完再补一句：如果这个人以前用过别的 AI（有 AGENTS.md / CLAUDE.md / .cursorrules / NOTES.md），',
       '说一句「导入我原来的记忆」，就调 memory_import 读一遍，按同样的规则分拣进去，别让他重讲一遍。',
       '',
-      '⛔ 还有一件必须做的事：首启全量扫描。不做的话记忆是空的，L2/L3 里没东西可查。',
-      '现在 AGENTS.md 顶上已经挂了一条强制提示，每轮都在，直到扫完为止——用户先聊别的也别理它，先把扫描的事说出来。',
-      '跟用户这样讲：「你的记忆现在是空的，我把历史对话全量扫一遍才有东西可用，这一步会花不少 token，大概 N 个会话、M 万字。」先报数，再等一句话确认（他明确拒绝就记下来，别硬来）。',
-      '同意了就：memory_archive({all:true}) → 循环 memory_triage → memory_triage_commit（sessions 填文件名，一批 8 篇）→ 全零后 memory_onboarding({action:"done"})。',
+      '⛔ 还有一件必须做的事：首启一次装好。不做的话记忆是空的，L2/L3 里没东西可查。',
+      '现在 AGENTS.md 顶上已经挂了一条强制提示，每轮都在，直到装完为止——用户先聊别的也别理它，先把这件事说出来。',
+      '跟用户这样讲：「记忆现在是空的，得把历史对话全量扫一遍、再把备份自检装好。这一步会花不少 token，大概 N 个会话、M 万字。你点头一次我就全做完，中途断了也能接着补，不用重来。」先报数，再一次拿到点头。',
+      '点头后按顺序做（中断了先调 memory_onboarding({action:"status"}) 看还差哪步，别从头重来）：',
+      '① memory_archive({all:true}) 反复调到「还没扫过」归零；',
+      '② memory_triage → memory_triage_commit（sessions 填文件名，一批 8 篇），直到未提炼归零；',
+      '③ memory_onboarding({action:"setup"}) —— 一次装好快照、自检、定时导出脚本；装不上的用 tick 单独重来，不想要的用 skip 跳过；',
+      '④ memory_onboarding({action:"done"}) 收尾，AGENTS.md 顶上的提示自动摘掉。',
+      '',
+      '这三件都在本地做，不联网。有两处要人点头才动：定时脚本只生成 tick.cmd/tick.sh，不自动注册计划任务；memory_archive 默认扫 $DSH_HOME/sessions 下所有工作区，会把别的项目的对话也导进来——用户只要本工作区就说一声。',
       '',
       '---',
       '',
-      '还有一组「可选自动化」。默认一件都不装，只把选项摆给他，让他挑——这些都要动系统或读别的工作区的数据，不能替他点头：',
-      '① 定时增量导出：每 4 小时把新会话导成原文（要建系统计划任务，会常驻）。单机用户也常用，代价是多一个后台任务。',
-      '② 跨工作区导出：memory_archive 默认扫 $DSH_HOME/sessions 下**所有工作区**。他会把自己别的项目的对话也导进这个工作区的 L3_RAW。只想要本工作区就说一声，我给他改成白名单。',
-      '③ 快照备份：把整个 memory/ 目录打个时间戳副本（防手滑）。',
-      '④ 主题分档：把长内容按主题拆进 memory/topics/。',
-      '问法：「这几样要不要？不要就当没有，需要时随时说。」别一次全上，他点头哪个说哪个。',
+      '除此之外的可选自动化默认一律不装，只摆出来让他挑：',
+      '① 定时导出的周期（脚本默认每 4 小时，挂不挂、多久一次他定）；',
+      '② 主题分档：把长内容按主题拆进 memory/topics/。',
+      '问法：「这两样要不要？不要就当没有，需要时随时说。」',
     )
     return out.join('\n')
   },
@@ -367,10 +371,17 @@ const triageCommitTool = defineTool({
     const donePending = mem.triageState({ root, maxPending: 1 }).pendingTotal
     const sd = dshSessionsDir()
     const doneRemain = sd ? archive.scanState({ root, sessionsDir: sd }).remaining : null
+    const onb = mem.onboardingState({ root })
+    if (onb.pending) mem.build({ root, live: { scanRemaining: doneRemain } })
     if (donePending === 0 && (doneRemain === null || doneRemain === 0)) {
-      if (mem.onboardingState({ root }).pending) {
+      if (onb.pending && onb.pendingSteps.length === 0) {
         mem.completeOnboarding({ root })
-        out.push('', '✅ 首启全量扫描已完成，AGENTS.md 顶上的强制提示已经摘掉。')
+        out.push('', '✅ 首启全量扫描 + 安装都做完了，AGENTS.md 顶上的强制提示已经摘掉。')
+      } else if (onb.pending) {
+        out.push(
+          '',
+          `扫描扫完了，但安装还差 ${onb.pendingSteps.length} 步：${onb.pendingSteps.join('、')}。调 memory_onboarding({action:"setup"}) 一次装好，再 memory_onboarding({action:"done"}) 收尾。`,
+        )
       }
     } else {
       out.push(
@@ -385,55 +396,127 @@ const triageCommitTool = defineTool({
 const onboardingTool = defineTool({
   name: 'memory_onboarding',
   description:
-    '首启引导的开关。全量扫描没做完时，AGENTS.md 顶上会有一条强制提示，每轮都在，优先级高于用户当下让你做的事。status 看还剩多少，done 在台账全零后摘掉提示，reset 重新打开（用户想重扫时）。',
+    '首启引导：状态、一次性安装、断点补漏。全量扫描没做完时 AGENTS.md 顶上挂着强制提示，每轮都在，优先级高于用户当下让你做的事。status 看还差哪步；setup 一次做完快照/自检/定时脚本；done 在全部做完后摘掉提示；reset 重开；skip 跳过某一项。',
   parameters: {
-    action: { type: 'string', description: 'status（默认）| done | reset' },
+    action: {
+      type: 'string',
+      description: 'status（默认）| setup（一次装好快照+自检+定时脚本）| tick（只生成定时脚本）| skip | done | reset',
+    },
+    step: { type: 'string', description: 'skip 用：要跳过的步骤，backup | doctor | tick' },
     root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
   },
   async execute(args, exec) {
     const root = resolveRoot(args, exec)
     if (!root) return fail(NO_ROOT)
     const action = String((args && args.action) || 'status').trim().toLowerCase()
+    const N = String.fromCharCode(10)
+    const icon = (s) => (s === 'done' ? '✅' : s === 'skipped' ? '⏭' : '⏳')
+
+    const scanNow = () => {
+      const sd = dshSessionsDir()
+      const sc = sd ? archive.scanState({ root, sessionsDir: sd }) : { total: 0, remaining: 0, ledger: 0 }
+      return sc
+    }
+    const stepLines = (st) =>
+      mem.ONBOARD_STEPS.filter((s) => s.key !== 'scan').map((s) => `  ${icon(st.steps[s.key])} ${s.label}`)
 
     if (action === 'reset') {
-      mem.markOnboarding({ root, patch: { fullScan: 'pending', doneAt: null, remaining: null } })
-      mem.build({ root })
-      return '已重新打开首启引导：AGENTS.md 顶上又有强制提示了。重扫完再调 memory_onboarding({action:"done"})。'
+      mem.markOnboarding({ root, patch: { fullScan: 'pending', doneAt: null, remaining: null, steps: mem.defaultSteps() } })
+      mem.build({ root, live: { scanRemaining: scanNow().remaining } })
+      return '已重新打开首启引导：AGENTS.md 顶上又有强制提示了。做完再调 memory_onboarding({action:"done"})。'
+    }
+
+    if (action === 'tick') {
+      const t = mem.writeTickScript({ root })
+      mem.markOnboarding({ root, patch: { steps: { tick: 'done' } } })
+      mem.build({ root, live: { scanRemaining: scanNow().remaining } })
+      return ['✅ 定时脚本已生成（没有自动注册计划任务，挂不挂由用户定）：', `  Windows：${t.cmd}`, `  macOS/Linux：${t.sh}`, '', '挂法：Windows 任务计划程序里建每 4 小时一次的「启动程序」指向 tick.cmd；Linux 用 crontab -e 加一行 0 */4 * * * sh ' + t.sh + '。'].join(N)
+    }
+
+    if (action === 'skip') {
+      const step = String((args && args.step) || '').trim().toLowerCase()
+      const known = mem.ONBOARD_STEPS.map((s) => s.key)
+      if (!known.includes(step) || step === 'scan') return `skip 要指定步骤：${known.filter((k) => k !== 'scan').join(' | ')}`
+      mem.markOnboarding({ root, patch: { steps: { [step]: 'skipped' } } })
+      mem.build({ root, live: { scanRemaining: scanNow().remaining } })
+      const st = mem.onboardingState({ root })
+      return `已跳过「${step}」。还差 ${st.pendingSteps.length} 步才能收尾。`
+    }
+
+    if (action === 'setup') {
+      const out = ['一次性安装，三步一起做：']
+      try {
+        const b = mem.backup({ root })
+        mem.markOnboarding({ root, patch: { steps: { backup: 'done' } } })
+        out.push(`✅ 快照：${b.dir}（${b.files} 个文件，${b.bytes} 字节）`)
+      } catch (e) {
+        mem.markOnboarding({ root, patch: { steps: { backup: 'failed' } } })
+        out.push(`❌ 快照失败：${e.message}`)
+      }
+      try {
+        const d = mem.doctor({ root })
+        mem.markOnboarding({ root, patch: { steps: { doctor: 'done' } } })
+        const bad = d.checks.filter((c) => !c.ok)
+        out.push(d.ok ? `✅ 自检：${d.checks.length} 项全过` : `⚠️ 自检过了 ${d.checks.length - bad.length}/${d.checks.length} 项，这几项要修：`)
+        for (const c of bad) out.push(`    · ${c.name}${c.detail ? ' —— ' + c.detail : ''}`)
+      } catch (e) {
+        mem.markOnboarding({ root, patch: { steps: { doctor: 'failed' } } })
+        out.push(`❌ 自检失败：${e.message}`)
+      }
+      try {
+        const t = mem.writeTickScript({ root })
+        mem.markOnboarding({ root, patch: { steps: { tick: 'done' } } })
+        out.push(`✅ 定时脚本：${t.cmd}`)
+      } catch (e) {
+        mem.markOnboarding({ root, patch: { steps: { tick: 'failed' } } })
+        out.push(`❌ 定时脚本失败：${e.message}`)
+      }
+      const sc = scanNow()
+      mem.build({ root, live: { scanRemaining: sc.remaining } })
+      const st = mem.onboardingState({ root })
+      const pendingTotal = mem.triageState({ root, maxPending: 1 }).pendingTotal
+      out.push('')
+      if (sc.remaining > 0 || pendingTotal > 0) {
+        out.push(`档案还在扫：未扫描会话 ${sc.remaining} 个、未提炼原文 ${pendingTotal} 篇。扫完再 memory_onboarding({action:"done"})。`)
+      } else if (st.pendingSteps.length > 0) {
+        out.push(`安装还差 ${st.pendingSteps.length} 步：${st.pendingSteps.join('、')}。`)
+      } else {
+        out.push('安装部分齐了，可以 memory_onboarding({action:"done"}) 收尾。')
+      }
+      return out.join(N)
     }
 
     const st = mem.onboardingState({ root })
     const pendingTotal = mem.triageState({ root, maxPending: 1 }).pendingTotal
-    const sd = dshSessionsDir()
-    const sc = sd ? archive.scanState({ root, sessionsDir: sd }) : { total: 0, remaining: 0, ledger: 0 }
-    const isDone = !st.pending
+    const sc = scanNow()
 
     if (action === 'done') {
-      if (isDone) return '首启引导已经关掉了，不用再关一次。'
-      if (pendingTotal > 0 || sc.remaining > 0) {
-        return [
-          '还不能收尾，先把这些做完：',
-          `  未提炼原文：${pendingTotal} 篇（memory_triage → memory_triage_commit，一批 8 篇）`,
-          `  未扫描会话：${sc.remaining} 个（共 ${sc.total} 个，调 memory_archive 带 all:true 继续扫）`,
-          '全零之后再来一次 memory_onboarding({action:"done"})，提示就摘掉了。',
-        ].join(String.fromCharCode(10))
+      if (!st.pending) return '首启引导已经关掉了，不用再关一次。'
+      const missing = []
+      if (sc.remaining > 0) missing.push(`未扫描会话：${sc.remaining} 个（memory_archive 带 all:true 继续扫）`)
+      if (pendingTotal > 0) missing.push(`未提炼原文：${pendingTotal} 篇（memory_triage → memory_triage_commit，一批 8 篇）`)
+      if (st.pendingSteps.length > 0) missing.push(`安装没做完：${st.pendingSteps.join('、')}（memory_onboarding({action:"setup"})）`)
+      if (missing.length) {
+        return ['还不能收尾，先把这些做完：', ...missing.map((m) => '  · ' + m), '', '做完再来 memory_onboarding({action:"done"})。'].join(N)
       }
       mem.completeOnboarding({ root })
-      return '✅ 首启引导完成，AGENTS.md 顶上的强制提示已经摘掉。之后按正常的作息做梦就行。'
+      return '✅ 首启引导完成，AGENTS.md 顶上的强制提示已经摘掉。之后按正常作息做梦就行。'
     }
 
     const out = [
-      isDone ? '首启引导：已完成（提示已摘掉）。' : '首启引导：未完成，AGENTS.md 顶上正挂着强制提示。',
-      `未扫描会话：${sc.remaining} / ${sc.total} 个`,
-      `未提炼原文：${pendingTotal} 篇`,
+      st.pending ? '首启引导：未完成，AGENTS.md 顶上正挂着强制提示。' : '首启引导：已完成（提示已摘掉）。',
+      `  ${st.scanDone ? '✅' : '⏳'} 全量扫描历史对话（剩余会话 ${sc.remaining} 个，未提炼原文 ${pendingTotal} 篇）`,
+      ...stepLines(st),
     ]
-    if (!isDone) {
+    if (st.pending) {
       out.push(
         '',
-        '推进顺序：memory_archive({all:true}) → 循环 memory_triage（可给 maxPending:50）→ memory_triage_commit（sessions 填文件名）→ 全零后 memory_onboarding({action:"done"})。',
+        '顺序：先扫完（memory_archive{all:true} → memory_triage → memory_triage_commit）→ memory_onboarding({action:"setup"}) 一次装好 → memory_onboarding({action:"done"})。',
+        '中断过就再调一次 status：已经 archive 过的会话不会再解一遍，只补没做的。',
       )
-      if (sc.total > 0) out.push(`量级参考：${sc.total} 个会话解成原文大约 ${Math.round(sc.total * 67)} KB，模型读一遍是几十万 token 级，先跟用户说清楚再开工。`)
+      if (sc.total > 0) out.push(`量级参考：${sc.total} 个会话解成原文约 ${Math.round(sc.total * 67)} KB，模型读一遍是几十万 token 级，先跟用户说清楚再开工。`)
     }
-    return out.join(String.fromCharCode(10))
+    return out.join(N)
   },
 })
 
@@ -605,6 +688,8 @@ const archiveTool = defineTool({
         ? 1000
         : 200))
     const r = archive.archiveSessions({ root, sessionsDir, maxSessions: cap })
+    // 首启期间：把最新剩余数写回 AGENTS.md 顶上的提示，模型每轮看到的数字才是活的
+    if (mem.onboardingState({ root }).pending) mem.build({ root, live: { scanRemaining: r.remaining } })
     const rawDir = [root.replace(/[\/]+$/, ''), 'memory', 'L3_RAW'].join(String.fromCharCode(47))
     const out = [
       `扫描 ${r.total} 个会话文件，这轮处理 ${r.files.length + r.skipped} 个，新归档 ${r.files.length} 个。`,
@@ -617,7 +702,11 @@ const archiveTool = defineTool({
       for (const c of r.files.slice(0, 12)) out.push(`  ${c.file}  ${c.blocks} 块`)
       if (r.files.length > 12) out.push(`  …还有 ${r.files.length - 12} 个`)
     }
-    out.push('', '下一步：memory_triage 把这些原文和缓冲一起备成一桌，再归纳进 L2/L3。')
+    if (r.remaining > 0) {
+      out.push('', '下一步：再调一次 memory_archive（带 all:true）把剩下的扫完；扫完再 memory_triage 备料。')
+    } else {
+      out.push('', '历史对话全扫完了。下一步：memory_triage 把原文和缓冲备成一桌 → memory_triage_commit → memory_onboarding({action:"setup"}) 装快照/自检/定时脚本。')
+    }
     return out.join('\n')
   },
 })
