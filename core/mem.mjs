@@ -876,7 +876,7 @@ export function writeTickScript({ root, cfg = {} } = {}) {
  * 没有 AGENTS.md → 建；有但我们没管过 → 追加一段（先备份）；
  * 有 marker → 原位替换那一段，用户别的内容一个字不动。
  */
-export function build({ root, cfg = {}, scope = 'workspace', live = null, allowAppend = false } = {}) {
+export function build({ root, cfg = {}, scope = 'workspace', live = null, allowAppend = false, repair = false } = {}) {
   const global = scope === 'global'
   const dir = global ? globalMemDir(cfg) : memDir(root, cfg)
   const l1 = readIfExists(p(dir, FILES.l1))
@@ -936,6 +936,21 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null, allowA
   if (cur === null) {
     next = block + LF_LINE
     action = 'created'
+  } else if (cur.indexOf(AGENTS_BEGIN) >= 0 && cur.indexOf(AGENTS_END) < 0 && !repair) {
+    // 有 begin 没 end：要么是我们自己的段被截断了（编辑器崩、同步盘断），
+    // 要么是用户自己把 marker 贴进了笔记。分不清，就别默认可着劲儿往下切——
+    // 切开容易把用户写的东西吃掉。让模型去问，明确要修再 repair=true。
+    return {
+      ok: false,
+      action: 'stray-marker',
+      file,
+      bytes: byteLen(block),
+      scope,
+      message:
+        'AGENTS.md 里有一个没头没尾的记忆段标记（<!-- dsh-memory-layers:begin --> 找到了，结尾没有）。' +
+        '可能是上次写到一半断了，也可能是这段标记本来就是用户自己写的。' +
+        '先给用户看一眼那段内容；确认是我写的、要重建，再 memory_build({ repair: true })。',
+    }
   } else if (agentsBlock(cur) !== null || cur.indexOf(AGENTS_BEGIN) >= 0) {
     // 替换记忆段。先把所有段剥掉（历史上出现过两段并存的文件），再放一段回去。
     const rest = stripAgentsBlocks(cur).trimEnd()
@@ -2168,7 +2183,8 @@ function cli(argv) {
     case 'build': {
       const scope = takeFlag(args, 'scope') || 'workspace'
       const allowAppend = hasFlag(args, 'allow-append')
-      const r = build({ root, cfg, scope: scope === true ? 'workspace' : String(scope), allowAppend })
+      const repair = hasFlag(args, 'repair')
+      const r = build({ root, cfg, scope: scope === true ? 'workspace' : String(scope), allowAppend, repair })
       if (json) return out(r)
       const label = { created: '新建了', replaced: '原地更新了', appended: '追加到末尾了', unchanged: '没变', stale: '跟 L1 不一致，没动', 'needs-permission': '需要许可才写', 'bad-encoding': '文件编码不是 UTF-8，没写' }[r.action] || r.action
       return out(`${r.file}：${label}`)

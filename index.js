@@ -224,6 +224,12 @@ const buildTool = defineTool({
         'AGENTS.md 已存在但没有记忆段时，是否允许在末尾追加。默认 false——那等于改用户自己的文件，要先问过他。',
       output: false,
     },
+    repair: {
+      type: 'boolean',
+      description:
+        'AGENTS.md 里有个只有开头没有结尾的记忆段标记时，是否把它整段重建。默认 false——先让用户看一眼那段内容再决定，因为那可能是他自己写的。',
+      output: false,
+    },
   },
   async execute(args, exec) {
     const scope = String(args && args.scope ? args.scope : 'workspace').toLowerCase()
@@ -234,7 +240,15 @@ const buildTool = defineTool({
     }
     const root = resolveRoot(args, exec)
     if (!root) return fail(NO_ROOT)
-    const r = mem.build({ root, allowAppend })
+    const repair = args && args.repair === true
+    const r = mem.build({ root, allowAppend, repair })
+    if (r.action === 'stray-marker') {
+      return [
+        '没写。AGENTS.md 里有一个只有开头、没有结尾的记忆段标记。',
+        '两种可能：上次写到一半断了，或者这段标记本来就是用户自己写的。',
+        '先看一遍那段的内容；确认是插件写的、要重建，再 memory_build({ repair: true })。',
+      ].join(String.fromCharCode(10))
+    }
     if (r.action === 'needs-permission') {
       return [
         '没写。这个工作区的 AGENTS.md 已经有内容，而且里面没有记忆段。',
