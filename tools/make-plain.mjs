@@ -53,6 +53,7 @@ results.push(write('memory/temp_new_memory.log', ''))
 
 results.push(write('AGENTS.sample.md', read(path.join(PARTS, 'AGENTS.template.md'))))
 results.push(write('README.md', read(path.join(PARTS, 'README.md'))))
+results.push(write('README.en.md', read(path.join(PARTS, 'README.en.md'))))
 
 // 自检：生成结果里不该出现插件工具名，否则文件版会被带歪
 const offenders = []

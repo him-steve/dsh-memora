@@ -2,9 +2,28 @@
 
 给 DSH 的分层记忆：工作区里几个 Markdown 文件，每轮只注入约 1.4 KB，其余按需检索。
 
+中文 | [English](README.en.md)
+
 [![release](https://img.shields.io/github/v/release/him-steve/dsh-memora?label=release)](https://github.com/him-steve/dsh-memora/releases)
 [![license](https://img.shields.io/github/license/him-steve/dsh-memora?label=license)](LICENSE)
 [![DSH](https://img.shields.io/badge/DSH-0.2.x-4d6bfe)](https://github.com/deepseek-ai)
+
+## 装
+
+插件版：
+
+```
+dsh plugin --profile web add github:him-steve/dsh-memora
+dsh web
+```
+
+或在 DSH 里让 AI 安装 `github:him-steve/dsh-memora`，或在插件市场搜索 `dsh-memora`。
+
+文件版（不需要插件）：下载 [`dsh-memora-v0.1.0-plain.zip`](https://github.com/him-steve/dsh-memora/releases/download/v0.1.0/dsh-memora-v0.1.0-plain.zip)，把压缩包直接发给 AI，附一句：
+
+> 按 `README.md` 的「AI 自动接入规范」把这套记忆装到当前工作区。
+
+Agent 自行取文件、复制 `memory/`、挂载规则入口（`AGENTS.md` > `CLAUDE.md` > `.cursorrules` > `.windsurfrules`）、读取 `L1_CORE_MEMORY.md` 并回报路径。任何能读写文件的 AI 工具均可使用；作者仅在 DSH 上实测。
 
 ![记忆页签](docs/panel-preview.png)
 
@@ -18,7 +37,7 @@ LLM 没有跨会话状态。把结论写进文件，每轮把最必要的一小�
 
 | 层 | 文件 | 进入上下文 | 内容 |
 | --- | --- | --- | --- |
-| L1 常驻 | `memory/L1_CORE_MEMORY.md` | 每轮，上限 1800 字节 | 称呼、语气、红线、使用规则 |
+| L1 常驻 | `memory/L1_CORE_MEMORY.md` | 每轮，上限 1800 字节 | 检索顺序、写入时机、身份、硬边界 |
 | L2 知识 | `memory/L2_KNOWLEDGE.md` | 按需检索 | 设备、地址、路径、账号规则、决定 |
 | L3 归档 | `memory/L3_ARCHIVE_MEMORY.md` | 按需检索 | 事件经过、踩过的坑、理由 |
 | L3_RAW | `memory/L3_RAW/` | 不进入 | 会话原文，只增不删 |
@@ -33,19 +52,6 @@ LLM 没有跨会话状态。把结论写进文件，每轮把最必要的一小�
 ### 全局层
 
 `$DSH_HOME/memory/L1_CORE_MEMORY.md` → `$DSH_HOME/AGENTS.md`，跨工作区生效，只放 L1。工作区层优先级更高。
-
-## 装
-
-插件版，两行：
-
-```
-dsh plugin --profile web add github:him-steve/dsh-memora
-dsh web
-```
-
-或在 DSH 里让 AI 安装 `github:him-steve/dsh-memora`，或在插件市场搜索 `dsh-memora`。
-
-文件版（不需要插件）：下载 `dsh-memora-v0.1.0-plain.zip`，把压缩包直接发给 AI，附一句「按 `README.md` 的「AI 自动接入规范」把这套记忆装到当前工作区」。Agent 自行取文件、放置 `memory/`、挂载规则入口（`AGENTS.md` > `CLAUDE.md` > `.cursorrules` > `.windsurfrules`）、加载 L1 并回报。任何能读写文件的 AI 工具均可使用；作者仅在 DSH 上实测。
 
 ## 用
 
