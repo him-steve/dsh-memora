@@ -82,6 +82,13 @@ const statusTool = defineTool({
         (s.dream.due ? '  ⚠ 该做梦了' : ''),
     )
     lines.push(`原文：${s.raw.count} 个文件，${s.raw.bytes} 字节`)
+    if (s.global) {
+      const g = s.global
+      const state = g.present
+        ? `${g.bytes} B` + (g.synced === true ? '，已同步进 AGENTS.md' : g.synced === false ? '，⚠ 跟 $DSH_HOME/AGENTS.md 不一致，跑 memory_build --scope global' : '')
+        : '未建（说「建全局记忆」就跑 memory_init --scope global）'
+      lines.push(`全局层：${state}`)
+    }
     if (s.topics.length) lines.push(`主题：${s.topics.map((t) => t.title).join('、')}`)
     if (s.health && s.health.issues.length) {
       lines.push('', s.health.ok ? '结构提醒：' : '⚠ 结构有问题（做梦会被拒绝，先修）：')
@@ -97,14 +104,34 @@ const statusTool = defineTool({
 const initTool = defineTool({
   name: 'memory_init',
   description:
-    '在会话工作区初始化记忆系统：建 L0/L1/L2/L3 四个文件、L3_RAW/ applied/ topics/ scripts/ 四个目录、缓冲、.gitignore、TOPICS.md，并把 L1 镜像进 AGENTS.md（仅在 AGENTS.md 不存在时写入，存在则只提示合并）。幂等，可重复跑。',
+    '初始化记忆系统。scope=workspace（默认）：在工作区建 L0/L1/L2/L3 与 L3_RAW/ applied/ topics/ scripts/、缓冲、.gitignore、TOPICS.md，并把 L1 写进工作区的 AGENTS.md。scope=global：只在 $DSH_HOME/memory 建一份 L1（人设、语气、跨工作区红线）并写进 $DSH_HOME/AGENTS.md，换任何工作区都生效。scope=both：两边都建。幂等。',
   parameters: {
     root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
+    scope: { type: 'string', description: 'workspace（默认）/ global / both' },
   },
   async execute(args, exec) {
+    const scope = String(args && args.scope ? args.scope : 'workspace').toLowerCase()
+    if (scope === 'global') {
+      const g = mem.initGlobal({})
+      return [
+        `全局记忆已就绪：${g.dir}`,
+        g.created.length ? `新建：${g.created.join('、')}` : '新建：无（已存在）',
+        `${g.agents.action} → ${g.agents.file}`,
+        '',
+        '全局那份只管人设、语气、跨工作区红线；设备/IP/项目细节留在各工作区的 memory/。',
+        '要改全局规矩：编辑它，再跑 memory_build --scope global。',
+      ].join(String.fromCharCode(10))
+    }
     const root = resolveRoot(args, exec)
     if (!root) return fail(NO_ROOT)
     const r = mem.init({ root })
+    if (scope === 'both') {
+      try {
+        mem.initGlobal({})
+      } catch (e) {
+        // 全局失败不影响工作区
+      }
+    }
     const out = [`已初始化：${r.dir}`, r.created.length ? `新建：${r.created.join('、')}` : '新建：无（都已存在）']
     if (r.skipped.length) out.push(`跳过：${r.skipped.join('、')}`)
     if (r.agents.action === 'created') {
@@ -140,8 +167,14 @@ const buildTool = defineTool({
     '把 memory/L1_CORE_MEMORY.md 同步进工作区根的 AGENTS.md。模型每轮读的是 AGENTS.md，L1 只是给人看的源文本——改了 L1 或 status 报 AGENTS_STALE 就要跑这个。会先把旧 AGENTS.md 备份到 memory/applied/。',
   parameters: {
     root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
+    scope: { type: 'string', description: 'workspace（默认）/ global' },
   },
   async execute(args, exec) {
+    const scope = String(args && args.scope ? args.scope : 'workspace').toLowerCase()
+    if (scope === 'global') {
+      const g = mem.build({ scope: 'global' })
+      return `全局 AGENTS.md 已同步（${g.file}），记忆段 ${g.bytes} 字节。`
+    }
     const root = resolveRoot(args, exec)
     if (!root) return fail(NO_ROOT)
     const r = mem.build({ root })

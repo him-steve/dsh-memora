@@ -15,6 +15,7 @@
  */
 
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 
@@ -89,6 +90,17 @@ export const isAbsolute = (p) => typeof p === 'string' && path.isAbsolute(p)
 // ── 路径 ────────────────────────────────────────────────────────────
 
 /** 记忆目录：<root>/<cfg.dir || 'memory'> */
+export function dshHome() {
+  const h = process.env.DSH_HOME
+  if (typeof h === 'string' && h.trim()) return path.resolve(h.trim())
+  return path.join(os.homedir(), '.dsh')
+}
+
+export function globalMemDir(cfg = {}) {
+  if (typeof cfg.globalDir === 'string' && cfg.globalDir.trim()) return path.resolve(cfg.globalDir.trim())
+  return path.join(dshHome(), 'memory')
+}
+
 export function memDir(root, cfg = {}) {
   const name = typeof cfg?.dir === 'string' && cfg.dir.trim() ? cfg.dir.trim() : 'memory'
   return path.join(requireRoot(root), name)
@@ -255,13 +267,23 @@ function agentsBlock(text) {
  * 没有 AGENTS.md → 建；有但我们没管过 → 追加一段（先备份）；
  * 有 marker → 原位替换那一段，用户别的内容一个字不动。
  */
-export function build({ root, cfg = {} } = {}) {
-  const dir = memDir(root, cfg)
+export function build({ root, cfg = {}, scope = 'workspace' } = {}) {
+  const global = scope === 'global'
+  const dir = global ? globalMemDir(cfg) : memDir(root, cfg)
   const l1 = readIfExists(p(dir, FILES.l1))
-  if (l1 === null) throw new MemError('NO_L1', 'L1 还不存在，先 memory_init')
-  const head = AGENTS_BEGIN + LF_LINE + '<!-- 这一段由 memory_build 生成，内容来自 memory/L1_CORE_MEMORY.md；手改会被下次 build 覆盖 -->' + LF_LINE + LF_LINE
+  if (l1 === null) {
+    throw new MemError('NO_L1', global ? '全局 L1 还不存在，先 memory_init --scope global' : 'L1 还不存在，先 memory_init')
+  }
+  const head =
+    AGENTS_BEGIN +
+    LF_LINE +
+    '<!-- 这一段由 memory_build 生成，内容来自 ' +
+    (global ? '全局 memory/L1_CORE_MEMORY.md（$DSH_HOME/memory）' : 'memory/L1_CORE_MEMORY.md') +
+    '；手改会被下次 build 覆盖 -->' +
+    LF_LINE +
+    LF_LINE
   const block = head + norm(l1) + LF_LINE + LF_LINE + AGENTS_END
-  const file = path.join(requireRoot(root), 'AGENTS.md')
+  const file = global ? path.join(dshHome(), 'AGENTS.md') : path.join(requireRoot(root), 'AGENTS.md')
   const cur = readIfExists(file)
   let next
   let action
@@ -281,11 +303,30 @@ export function build({ root, cfg = {} } = {}) {
     action = 'appended'
   }
   if (norm(next) === norm(cur)) {
-    return { ok: true, action: 'unchanged', file, bytes: byteLen(block) }
+    return { ok: true, action: 'unchanged', file, bytes: byteLen(block), scope }
   }
   if (cur !== null) saveSnapshot(dir, cur, 'AGENTS')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, next, 'utf8')
-  return { ok: true, action, file, bytes: byteLen(block) }
+  return { ok: true, action, file, bytes: byteLen(block), scope }
+}
+
+/**
+ * 全局层：只建一份 L1（人设、语气、跨工作区红线）写进 $DSH_HOME/AGENTS.md。
+ * 全局不放 L2/L3——具体设备与项目细节属于各工作区。
+ */
+export function initGlobal({ cfg = {} } = {}) {
+  const dir = globalMemDir(cfg)
+  fs.mkdirSync(dir, { recursive: true })
+  const created = []
+  const l1File = p(dir, FILES.l1)
+  if (readIfExists(l1File) === null) {
+    const t = tpl(cfg, 'GLOBAL_L1.md')
+    fs.writeFileSync(l1File, t, 'utf8')
+    created.push(FILES.l1)
+  }
+  const agents = build({ cfg, scope: 'global' })
+  return { dir, created, agents, file: agents.file }
 }
 
 export function checkHealth({ root, cfg = {} } = {}) {
@@ -499,10 +540,27 @@ export function status({ root, cfg = {} } = {}) {
   const health = checkHealth({ root, cfg })
   const l1Snap = snapshotL1({ root, cfg })
 
+  // 全局层（$DSH_HOME/memory）：只看有没有、多大、跟 AGENTS 是否一致
+  let globalLayer = { dir: globalMemDir(cfg), present: false, bytes: 0, synced: null, agents: path.join(dshHome(), 'AGENTS.md') }
+  try {
+    const gdir = globalMemDir(cfg)
+    const gl1 = readIfExists(p(gdir, FILES.l1))
+    if (gl1 !== null) {
+      globalLayer.present = true
+      globalLayer.bytes = byteLen(gl1)
+      const gAgents = readIfExists(globalLayer.agents)
+      const gb = agentsBlock(gAgents)
+      globalLayer.synced = gb === null ? false : norm(stripComments(gb)) === norm(gl1)
+    }
+  } catch (e) {
+    globalLayer.error = String(e && e.message ? e.message : e)
+  }
+
   return {
     ok: true,
     dir,
     exists: exists(dir),
+    global: globalLayer,
     layers,
     health,
     ...(l1Snap.changed ? { l1Snapshot: l1Snap.file } : {}),
