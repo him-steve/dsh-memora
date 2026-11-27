@@ -34,6 +34,9 @@ export const L1_LIMIT = 1800
 export const BUFFER_LIMIT = 20
 /** 距上次做梦超过这么多天就该做梦 */
 export const DREAM_EVERY_DAYS = 7
+/** 轻提示门槛：到了就顺嘴问一句，没到就闭嘴 */
+export const DREAM_HINT_DAYS = 1
+export const DREAM_HINT_BUFFER = 8
 
 /**
  * 该不该做梦：缓冲条数 / 距上次做梦的天数。
@@ -54,7 +57,23 @@ export function dreamStatus({ root, cfg = {} } = {}) {
   const reasons = []
   if (byDays) reasons.push(`距上次做梦 ${daysAgo} 天（阈值 ${DREAM_EVERY_DAYS} 天）`)
   if (byBuffer) reasons.push(`缓冲 ${buffer} 条（阈值 ${BUFFER_LIMIT} 条）`)
-  return { buffer, limit: BUFFER_LIMIT, lastAt, daysAgo, everyDays: DREAM_EVERY_DAYS, due: byDays || byBuffer, reasons }
+  // 轻提示：不必等到满额，聊得久了就顺嘴提一句（问一句就够，别硬来）
+  const hintDays = daysAgo !== null && daysAgo >= DREAM_HINT_DAYS
+  const hintBuffer = buffer >= DREAM_HINT_BUFFER
+  const hintReasons = []
+  if (hintDays) hintReasons.push(`距上次做梦 ${daysAgo} 天`)
+  if (hintBuffer) hintReasons.push(`缓冲 ${buffer} 条`)
+  return {
+    buffer,
+    limit: BUFFER_LIMIT,
+    lastAt,
+    daysAgo,
+    everyDays: DREAM_EVERY_DAYS,
+    due: byDays || byBuffer,
+    reasons,
+    hint: !(byDays || byBuffer) && (hintDays || hintBuffer),
+    hintReasons,
+  }
 }
 
 export const FILES = {
@@ -370,15 +389,17 @@ export function markOnboarding({ root, cfg = {}, patch = {} } = {}) {
 }
 
 /** 标完成，并把提示从 AGENTS.md 里摘掉 */
-export function completeOnboarding({ root, cfg = {} } = {}) {
+export function completeOnboarding({ root, cfg = {}, rebuild = true } = {}) {
   const dir = memDir(root, cfg)
   const cur = readOnboarding(dir) || { fullScan: 'pending' }
   const next = writeOnboarding(dir, { ...cur, fullScan: 'done', doneAt: new Date().toISOString() })
   let agents = null
-  try {
-    agents = build({ root, cfg })
-  } catch (e) {
-    agents = { action: 'error', message: String(e && e.message ? e.message : e) }
+  if (rebuild) {
+    try {
+      agents = build({ root, cfg })
+    } catch (e) {
+      agents = { action: 'error', message: String(e && e.message ? e.message : e) }
+    }
   }
   return { ok: true, state: next, agents }
 }
@@ -409,17 +430,34 @@ export function stripDreamReminder(text) {
 }
 
 function dreamReminder(st) {
-  if (!st || !st.due) return ''
-  return [
-    DREAM_BEGIN,
-    '## ⏰ 该做梦了',
-    '',
-    '（' + (st.reasons || []).join('；') + '）',
-    '',
-    '**别等用户提。** 这一轮先做 `memory_triage` → `memory_triage_commit`（`sessions` 填文件名），',
-    '把缓冲和没提炼的原文归纳进 L2/L3。做完这段字自己就没了——它每次 build 重算，不用手删。',
-    DREAM_END,
-  ].join(LF_LINE)
+  if (!st) return ''
+  if (st.due) {
+    return [
+      DREAM_BEGIN,
+      '## ⏰ 该做梦了',
+      '',
+      '（' + (st.reasons || []).join('；') + '）',
+      '',
+      '**在回完用户这一句之后，问一句：**「要不要我顺手把这段整理进记忆？」',
+      '他同意 → `memory_triage` → `memory_triage_commit`（`sessions` 填文件名），把缓冲和没提炼的原文归纳进 L2/L3。',
+      '他说不用 → 放下，继续手头的事，这一轮别再提第二次；下次窗口到了再问。',
+      '做完这段字自己就没了——它每次 build 重算，不用手删。',
+      DREAM_END,
+    ].join(LF_LINE)
+  }
+  if (st.hint) {
+    return [
+      DREAM_BEGIN,
+      '## 💭 顺嘴提一句',
+      '',
+      '（' + (st.hintReasons || []).join('；') + '）',
+      '',
+      '这轮谈完，顺嘴问一句「要不我把这些整理进记忆？」——**只问一次**，不催、不打断。',
+      '他点头再做 `memory_triage` → `memory_triage_commit`；摇头就把这事放下。',
+      DREAM_END,
+    ].join(LF_LINE)
+  }
+  return ''
 }
 
 function onboardingBanner(st, live) {
@@ -630,7 +668,7 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null } = {})
   const banner = onb && onb.pending ? ONBOARD_BEGIN + LF_LINE + onboardingBanner(onb, live) + LF_LINE + ONBOARD_END + LF_LINE + LF_LINE : ''
   // 该做梦了：结论写进 AGENTS.md（每轮必读），不然模型永远想不起数日子。
   const dream = global ? null : dreamStatus({ root, cfg })
-  const dreamBlock = dream && dream.due ? dreamReminder(dream) + LF_LINE + LF_LINE : ''
+  const dreamBlock = dream && (dream.due || dream.hint) ? dreamReminder(dream) + LF_LINE + LF_LINE : ''
   const block = head + banner + dreamBlock + norm(l1) + LF_LINE + LF_LINE + AGENTS_END
   const file = global ? path.join(dshHome(), 'AGENTS.md') : path.join(requireRoot(root), 'AGENTS.md')
   const cur = readIfExists(file)
@@ -1156,7 +1194,7 @@ export function init({ root, cfg = {} } = {}) {
         writeTickScript({ root, cfg })
       } catch {}
       markOnboarding({ root, cfg, patch: { steps: { scan: 'skipped', backup: 'done', doctor: 'done', tick: 'done' } } })
-      completeOnboarding({ root, cfg })
+      completeOnboarding({ root, cfg, rebuild: false })
     }
   }
 

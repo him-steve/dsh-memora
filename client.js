@@ -269,7 +269,7 @@ window.__ModuleLoader__.load({
       '',
       '## 怎么说它就动',
       '- 「记一条 …」→ 进缓冲，不占上下文',
-      '- 「做下梦」→ 缓冲满 20 条、或隔了 7 天：把碎片提炼成 L2/L3',
+      '- 「做下梦」→ 把碎片提炼成 L2/L3。不用你记：对话里它自己会问一句「要不要整理」，隔一天或攒到 8 条就提，满 20 条或 7 天说得更硬一点——你点头才做，摇头就翻篇',
       '- 「查一下 …」→ 搜 L2/L3，先过一遍同义词钩子',
       '- 「把 L1 修回来」→ 从 `applied/` 的备份恢复，并同步 AGENTS.md',
       '- 「开始全量扫描」→ 历史会话导成原文再逐批提炼。第一次必须做，费 token',
@@ -347,6 +347,8 @@ window.__ModuleLoader__.load({
       const dreamDue = tips.dreamDays !== null && tips.dreamDays >= DREAM_EVERY_DAYS;
       const bufFull = tips.buffer !== null && tips.buffer >= BUFFER_LIMIT;
       const alert = bufFull || dreamDue;
+      // 轻提示：还没到点，但聊得够多了——面板给一句浅色的「可以整理了」
+      const softHint = !alert && ((tips.buffer !== null && tips.buffer >= 8) || (tips.dreamDays !== null && tips.dreamDays >= 1));
 
       const shell = {
         display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden',
@@ -379,6 +381,18 @@ window.__ModuleLoader__.load({
               },
             },
             bufFull ? '缓冲满了，该做梦' : '有 ' + tips.dreamDays + ' 天没整理',
+          ),
+        softHint &&
+          h(
+            'div',
+            {
+              title: '不用你动手：对话里它自己会问一句要不要整理',
+              style: {
+                marginLeft: 'auto', fontSize: 11.5, padding: '4px 11px', borderRadius: 999,
+                background: mix(C.fg2, 8), color: C.fg2, border: '1px solid ' + mix(C.fg2, 20),
+              },
+            },
+            tips.buffer !== null && tips.buffer >= 8 ? '聊了不少，可以整理了' : '隔了一阵，可以整理',
           ),
         h(
           'span',

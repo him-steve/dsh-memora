@@ -84,7 +84,7 @@ const statusTool = defineTool({
     lines.push(
       `上次做梦：${s.dream.lastAt ?? '从未'}` +
         (s.dream.daysAgo !== null ? `（${s.dream.daysAgo} 天前）` : '') +
-        (s.dream.due ? '  ⚠ 该做梦了' : ''),
+        (s.dream.due ? '  ⚠ 该做梦了' : s.dream.hint ? '  💭 可以顺嘴问一句' : ''),
     )
     lines.push(`原文：${s.raw.count} 个文件，${s.raw.bytes} 字节`)
     if (s.global) {
@@ -248,7 +248,11 @@ const appendTool = defineTool({
       mem.build({ root })
     } catch {}
     const d = mem.dreamStatus({ root })
-    const hint = d.due ? '\n⏰ ' + d.reasons.join('；') + ' —— 该做梦了（memory_triage → memory_triage_commit）。' : ''
+    const hint = d.due
+      ? '\n⏰ ' + d.reasons.join('；') + ' —— 回完这句问一句「要不要整理进记忆」，他同意再做 memory_triage → memory_triage_commit。'
+      : d.hint
+        ? '\n💭 ' + d.hintReasons.join('；') + ' —— 顺嘴问一句要不要整理，只问一次。'
+        : ''
     return `已记入 ${where}。${hint}`
   },
 })
