@@ -17,19 +17,20 @@
     "./core/mem": "./core/mem.mjs",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./core/archive": "./core/archive.mjs"
   },
   "files": [
     "index.js",
     "client.js",
-    "core/mem.mjs",
     "cordis.patch.yml",
     "templates",
     "locale",
     "docs",
     "icon.svg",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "core"
   ],
   "dsh": {
     "bundle": {
@@ -52,5 +53,9 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/steve/dsh-memory-layers.git"
   }
 }
