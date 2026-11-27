@@ -2,14 +2,14 @@
 //
 // 挂到 conversation.view 的「记忆」页签，与「上下文」「轨迹」并排。
 //
-// 设计取向（2026-11-27 定）：**好看优先于能操作**。
-//   - L1 是唯一的「一眼要看到」的东西，给它整块空间 + 预算条。
-//   - L0/L2/L3 只显示体量，不显示正文——十几万字没人看，堆在页面上只是噪音。
-//   - 真正的操作都交给对话（「记一条…」「做下梦」），页面不复刻一套编辑 UI。
+// 设计取向（2026-11-27 第二版）：
+//   - L1 是「一眼要看到」的，给整块 + 预算环。
+//   - L0/L2/L3 不显示全文，但**必须有用**：给标题索引 / 最近条目 / 今日条数，
+//     扫一眼就知道里面有什么；点一下才切到大卡看全文。
+//   - 不做假的编辑按钮：客户端没有写通道（能力集构建时固定），永远只读。
+//   - 字体全部继承宿主 UI 字体，不自己指定 mono——小字号 mono 中文会发糊。
 //
 // 数据通道：remote.workspaceFiles.read（官方只读通道）。
-// 客户端没有写通道（能力集构建时固定，第三方注册不了 Remote），
-// 所以这里永远只读，不做假的「保存」按钮。
 // [dsh-managed] 2026-11-27
 
 window.__ModuleLoader__.load({
@@ -29,6 +29,14 @@ window.__ModuleLoader__.load({
     const DREAM_EVERY_DAYS = 7;
 
     const runtime = { remote: null, probe: { sessionId: '', error: '' } };
+
+    // ── 动效样式（keyframes 只能靠 <style>，行内 style 写不了）──
+    const CSS = `
+@keyframes ml-spin   { from { transform: rotate(0deg) }   to { transform: rotate(360deg) } }
+@keyframes ml-spin-r { from { transform: rotate(360deg) } to { transform: rotate(0deg) } }
+@keyframes ml-breathe{ 0%,100% { opacity:.30; transform:scale(.92) } 50% { opacity:.85; transform:scale(1.06) } }
+@keyframes ml-shimmer{ 0% { background-position: 0% 50% } 100% { background-position: 200% 50% } }
+`;
 
     function pickSessionId(props) {
       try {
@@ -55,7 +63,7 @@ window.__ModuleLoader__.load({
 
     function daysSince(dateStr) {
       if (!dateStr) return null;
-      const t = new Date(dateStr + 'T00:00:00');
+      const t = new Date(String(dateStr).trim() + 'T00:00:00');
       if (isNaN(t.getTime())) return null;
       return Math.floor((Date.now() - t.getTime()) / 86400000);
     }
@@ -65,7 +73,7 @@ window.__ModuleLoader__.load({
         // workspaceFiles 的每个方法返回 Result 包装：{ ok: true, value } / { ok: false, error }
         const st = await wf.stat(sid, file, undefined);
         const stv = st && st.ok ? st.value : null;
-        const pg = await wf.read(sid, file, { offset: 1, limit: 600 }, undefined);
+        const pg = await wf.read(sid, file, { offset: 1, limit: 800 }, undefined);
         const pgv = pg && pg.ok ? pg.value : null;
         if (!stv || !pgv) {
           runtime.probe.error =
@@ -82,7 +90,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    // ── 样式 ──────────────────────────────────────────────────────
+    // ── 样式常量 ──────────────────────────────────────────────────
     const C = {
       bg: 'var(--dsw-alias-bg-layer-1)',
       bgSoft: 'var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-layer-1))',
@@ -92,16 +100,143 @@ window.__ModuleLoader__.load({
       fg3: 'var(--dsw-alias-label-tertiary)',
       brand: 'var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary,#4d6bfe))',
       err: 'var(--dsw-alias-state-error-primary,#e5484d)',
-      mono: 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace',
     };
+
+    const mix = (c, p, base) => 'color-mix(in srgb,' + c + ' ' + p + '%,' + (base || 'transparent') + ')';
+
+    // ── 星环：三层椭圆轨道 + 环绕光点 + 呼吸核心 ──
+    function Orbit(props) {
+      const size = props.size || 62;
+      const hot = !!props.hot;
+      const main = hot ? C.err : C.brand;
+      const ring = (rx, ry, rot, dur, dir) =>
+        h(
+          'g',
+          { style: { transformOrigin: '32px 32px', animation: (dir < 0 ? 'ml-spin-r ' : 'ml-spin ') + dur + 's linear infinite' } },
+          h('ellipse', {
+            cx: 32, cy: 32, rx, ry,
+            transform: 'rotate(' + rot + ' 32 32)',
+            fill: 'none', stroke: main, strokeWidth: 0.9, strokeOpacity: 0.5,
+          }),
+          h('circle', { cx: 32 + rx, cy: 32, r: 1.7, fill: main, opacity: 0.9 }),
+        );
+      return h(
+        'svg',
+        { width: size, height: size, viewBox: '0 0 64 64', style: { flex: '0 0 auto', overflow: 'visible' } },
+        h(
+          'defs',
+          {},
+          h('radialGradient', { id: 'ml-core' }, h('stop', { offset: '0%', stopColor: main, stopOpacity: 0.95 }), h('stop', { offset: '100%', stopColor: main, stopOpacity: 0 })),
+        ),
+        h('circle', { cx: 32, cy: 32, r: 15, fill: 'url(#ml-core)', style: { transformOrigin: '32px 32px', animation: 'ml-breathe 4.5s ease-in-out infinite' } }),
+        ring(24, 24, 0, 26, 1),
+        ring(24, 9, 38, 17, -1),
+        ring(20, 6, -52, 12, 1),
+        h('circle', { cx: 32, cy: 32, r: 2.6, fill: main }),
+      );
+    }
 
     function Stat(label, value, accent) {
       return h(
         'div',
-        { style: { display: 'flex', flexDirection: 'column', gap: 1 } },
-        h('div', { style: { fontSize: 10.5, color: C.fg3, letterSpacing: '.02em' } }, label),
-        h('div', { style: { fontSize: 13, fontWeight: 600, color: accent || C.fg, fontVariantNumeric: 'tabular-nums' } }, value),
+        { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+        h('div', { style: { fontSize: 10.5, color: C.fg3, letterSpacing: '.06em' } }, label),
+        h(
+          'div',
+          { style: { fontSize: 13.5, fontWeight: 600, color: accent || C.fg, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 } },
+          value,
+        ),
       );
+    }
+
+    // ── 每层「里面有什么」的一行摘要 ──
+    function digest(r) {
+      if (!r || r.missing) return '这一层还没生成';
+      const lines = (r.text || '').split(/\r?\n/);
+      if (r.key === 'l0') {
+        const items = lines.filter((x) => /^\s*[-*]\s+/.test(x)).map((x) => x.replace(/^\s*[-*]\s+/, '').trim());
+        if (!items.length) return '今天还没记东西';
+        return items.length + ' 条：' + items.slice(0, 2).map((s) => s.slice(0, 18)).join(' · ');
+      }
+      if (r.key === 'l2') {
+        const secs = lines.filter((x) => /^##\s+/.test(x)).map((x) => x.replace(/^##\s+/, '').trim());
+        const facts = lines.filter((x) => /^\s*[-*]\s+/.test(x)).length;
+        if (!secs.length) return '还没有条目';
+        return facts + ' 条 · ' + secs.slice(0, 3).join(' / ') + (secs.length > 3 ? ' …' : '');
+      }
+      const heads = lines.filter((x) => /^#{2,3}\s+/.test(x)).map((x) => x.replace(/^#{2,3}\s+/, '').trim());
+      const facts = lines.filter((x) => /^\s*[-*]\s+/.test(x)).length;
+      if (!heads.length) return '还没有归档';
+      return facts + ' 条 · 最近：' + heads.slice(-1)[0].slice(0, 22);
+    }
+
+    // ── 极简 Markdown 渲染：只认标题/列表/引用/粗体/行内代码 ──
+    // 目的不是完整解析，是让记忆正文看起来像文档而不是一堆星号。
+    function inlineMd(text, baseKey) {
+      const out = [];
+      const re = /(\*\*([^*]+)\*\*|`([^`]+)`)/g;
+      let m, last = 0, n = 0;
+      while ((m = re.exec(text))) {
+        if (m.index > last) out.push(text.slice(last, m.index));
+        if (m[2]) out.push(h('strong', { key: baseKey + 'b' + n++ }, m[2]));
+        else out.push(h('code', {
+          key: baseKey + 'c' + n++,
+          style: {
+            fontSize: 12, padding: '1px 5px', borderRadius: 5,
+            background: mix(C.fg3, 14), color: C.fg, fontFamily: C.mono,
+          },
+        }, m[3]));
+        last = m.index + m[0].length;
+      }
+      if (last < text.length) out.push(text.slice(last));
+      return out.length ? out : [text];
+    }
+
+    function renderMd(text, mono) {
+      const lines = String(text).split(String.fromCharCode(10)).map(function (x) { return x.split(String.fromCharCode(13)).join('') });
+      return lines.map((line, i) => {
+        const key = 'ln' + i;
+        const t = line.replace(/\s+$/, '');
+        if (!t) return h('div', { key, style: { height: 8 } });
+        let m;
+        if ((m = /^(#{1,4})\s+(.*)$/.exec(t))) {
+          const lvl = m[1].length;
+          return h('div', {
+            key,
+            style: {
+              fontSize: lvl <= 2 ? 15 : 13.5,
+              fontWeight: 700,
+              marginTop: i === 0 ? 0 : 14,
+              marginBottom: 6,
+              color: lvl <= 2 ? C.fg : C.fg2,
+              letterSpacing: '.01em',
+            },
+          }, inlineMd(m[2], key));
+        }
+        if ((m = /^>\s?(.*)$/.exec(t))) {
+          return h('div', {
+            key,
+            style: {
+              fontSize: 12, color: C.fg3, paddingLeft: 10,
+              borderLeft: '2px solid ' + mix(C.brand, 35), marginBottom: 3, lineHeight: 1.65,
+            },
+          }, inlineMd(m[1], key));
+        }
+        if ((m = /^\s*[-*]\s+(.*)$/.exec(t))) {
+          const indent = (t.match(/^\s*/) || [''])[0].length;
+          return h('div', {
+            key,
+            style: {
+              display: 'flex', gap: 8, paddingLeft: 4 + indent * 3,
+              marginBottom: 3, lineHeight: 1.72,
+            },
+          },
+            h('span', { style: { color: mix(C.brand, 70), flex: '0 0 auto', lineHeight: 1.72 } }, '·'),
+            h('span', { style: { flex: '1 1 auto', minWidth: 0 } }, inlineMd(m[1], key)),
+          );
+        }
+        return h('div', { key, style: { marginBottom: 3, lineHeight: 1.78 } }, inlineMd(t, key));
+      });
     }
 
     function Panel(props) {
@@ -133,14 +268,9 @@ window.__ModuleLoader__.load({
             setNote('');
             const bufLines = (buf.text || '').split(/\r?\n/).filter((x) => x.trim()).length;
             const last = (dream.text || '').trim();
-            setTips({
-              buffer: buf.missing ? null : bufLines,
-              dreamDays: last ? daysSince(last) : null,
-            });
+            setTips({ buffer: buf.missing ? null : bufLines, dreamDays: last ? daysSince(last) : null });
           })
-          .catch((e) => {
-            if (alive) setNote(String((e && e.message) || e));
-          });
+          .catch((e) => { if (alive) setNote(String((e && e.message) || e)); });
 
         return () => { alive = false; };
       }, []);
@@ -153,40 +283,43 @@ window.__ModuleLoader__.load({
       const l1Over = l1 && typeof l1.bytes === 'number' && l1.bytes > L1_LIMIT;
       const dreamDue = tips.dreamDays !== null && tips.dreamDays >= DREAM_EVERY_DAYS;
       const bufFull = tips.buffer !== null && tips.buffer >= BUFFER_LIMIT;
+      const alert = bufFull || dreamDue;
 
       const shell = {
         display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden',
         padding: '14px 16px 12px', gap: 12, boxSizing: 'border-box',
-        color: C.fg, fontSize: 13,
+        color: C.fg, fontSize: 13, fontFamily: 'inherit',
+        WebkitFontSmoothing: 'antialiased', MozOsxFontSmoothing: 'grayscale',
+        background: 'radial-gradient(1200px 300px at 12% -20%,' + mix(C.brand, 10) + ',transparent 70%)',
       };
 
       // ── 顶栏 ──
       const header = h(
         'div',
-        { style: { display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' } },
-        h('div', { style: { fontSize: 15, fontWeight: 700, letterSpacing: '.01em' } }, '记忆'),
+        { style: { display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', flex: '0 0 auto' } },
+        h(Orbit, { size: 46, hot: alert }),
+        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 1 } },
+          h('div', { style: { fontSize: 15, fontWeight: 700, letterSpacing: '.02em' } }, '记忆'),
+          h('div', { style: { fontSize: 11, color: C.fg3 } }, '五层 · 文件是本体，插件只是壳'),
+        ),
+        h('div', { style: { width: 1, height: 26, background: C.line, margin: '0 4px' } }),
         Stat('总体量', fmtBytes(total)),
         Stat('缓冲', tips.buffer === null ? '—' : tips.buffer + ' / ' + BUFFER_LIMIT, bufFull ? C.err : null),
-        Stat(
-          '上次做梦',
-          tips.dreamDays === null ? '还没做过' : tips.dreamDays === 0 ? '今天' : tips.dreamDays + ' 天前',
-          dreamDue ? C.err : null,
-        ),
-        (dreamDue || bufFull) &&
+        Stat('上次做梦', tips.dreamDays === null ? '还没做过' : tips.dreamDays === 0 ? '今天' : tips.dreamDays + ' 天前', dreamDue ? C.err : null),
+        alert &&
           h(
             'div',
             {
               style: {
-                marginLeft: 'auto', fontSize: 11.5, padding: '3px 9px', borderRadius: 999,
-                background: 'color-mix(in srgb,' + C.err + ' 14%,transparent)',
-                color: C.err, border: '1px solid color-mix(in srgb,' + C.err + ' 30%,transparent)',
+                marginLeft: 'auto', fontSize: 11.5, padding: '4px 11px', borderRadius: 999,
+                background: mix(C.err, 14), color: C.err, border: '1px solid ' + mix(C.err, 32),
               },
             },
             bufFull ? '缓冲满了，该做梦' : '有 ' + tips.dreamDays + ' 天没整理',
           ),
       );
 
-      // ── 大卡：显示当前选中的层（默认 L1）──
+      // ── 大卡 ──
       const cur = byKey[active] || byKey.l1 || null;
       const curIsL1 = active === 'l1';
       const curLines = cur && cur.text ? cur.text.split(/\r?\n/).length : 0;
@@ -199,21 +332,22 @@ window.__ModuleLoader__.load({
         {
           style: {
             display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 0',
-            border: '1px solid ' + (curIsL1 && l1Over ? C.err : C.line), borderRadius: 14,
+            border: '1px solid ' + (curIsL1 && l1Over ? C.err : C.line), borderRadius: 16,
             background: C.bg, overflow: 'hidden',
-            boxShadow: '0 1px 2px rgba(0,0,0,.04),0 8px 24px -12px rgba(0,0,0,.18)',
+            boxShadow: '0 1px 2px rgba(0,0,0,.05),0 18px 44px -26px rgba(0,0,0,.35)',
           },
         },
         h(
           'div',
           {
             style: {
-              display: 'flex', alignItems: 'center', gap: 12, padding: '11px 16px',
-              borderBottom: '1px solid ' + C.line, background: C.bgSoft,
+              display: 'flex', alignItems: 'center', gap: 10, padding: '11px 16px',
+              borderBottom: '1px solid ' + C.line,
+              background: 'linear-gradient(180deg,' + C.bgSoft + ',' + mix(C.brand, 4, C.bg) + ')',
             },
           },
-          h('span', { style: { fontSize: 12.5, fontWeight: 700, letterSpacing: '.04em', color: C.brand } }, (cur && cur.name) || 'L1'),
-          h('span', { style: { fontSize: 13, fontWeight: 600 } }, (cur && cur.title) || '常驻'),
+          h('span', { style: { fontSize: 11.5, fontWeight: 700, letterSpacing: '.08em', color: C.brand } }, (cur && cur.name) || 'L1'),
+          h('span', { style: { fontSize: 13.5, fontWeight: 600 } }, (cur && cur.title) || '常驻'),
           h('span', { style: { fontSize: 11.5, color: C.fg3 } }, curIsL1 ? '每轮都进上下文 · 改它要人点头' : (cur && cur.hint) || ''),
           h(
             'div',
@@ -221,98 +355,70 @@ window.__ModuleLoader__.load({
             curIsL1
               ? h(
                   'div',
-                  {
-                    style: {
-                      width: 96, height: 5, borderRadius: 3, overflow: 'hidden',
-                      background: 'color-mix(in srgb,' + C.fg3 + ' 22%,transparent)',
-                    },
-                  },
-                  h('div', {
-                    style: {
-                      width: l1Pct + '%', height: '100%',
-                      background: l1Over ? C.err : C.brand, transition: 'width .3s ease',
-                    },
-                  }),
+                  { style: { width: 104, height: 5, borderRadius: 3, overflow: 'hidden', background: mix(C.fg3, 20) } },
+                  h('div', { style: { width: l1Pct + '%', height: '100%', background: l1Over ? C.err : C.brand, transition: 'width .3s ease' } }),
                 )
               : null,
-            h(
-              'span',
-              { style: { fontSize: 11.5, color: curIsL1 && l1Over ? C.err : C.fg2, fontVariantNumeric: 'tabular-nums' } },
-              curMeta,
-            ),
+            h('span', { style: { fontSize: 11.5, color: curIsL1 && l1Over ? C.err : C.fg2, fontVariantNumeric: 'tabular-nums' } }, curMeta),
             curIsL1
               ? null
-              : h(
-                  'span',
-                  {
-                    onClick: () => setActive('l1'),
-                    style: { cursor: 'pointer', fontSize: 11.5, color: C.brand, textDecoration: 'underline' },
-                  },
-                  '回到 L1',
-                ),
+              : h('span', { onClick: () => setActive('l1'), style: { cursor: 'pointer', fontSize: 11.5, color: C.brand } }, '← 回到 L1'),
           ),
         ),
         h(
           'div',
           {
             style: {
-              flex: '1 1 auto', minHeight: 0, overflow: 'auto', padding: '14px 18px 18px',
-              fontFamily: C.mono, fontSize: 12.5, lineHeight: 1.75,
-              whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+              flex: '1 1 auto', minHeight: 0, overflow: 'auto', padding: '16px 20px 20px',
+              fontSize: 13, lineHeight: 1.78, wordBreak: 'break-word',
+              fontFamily: 'inherit', letterSpacing: '.01em',
             },
           },
           note || !cur
-            ? note || '…'
+            ? h('div', { style: { color: C.fg3 } }, note || '…')
             : cur.missing
-              ? '这一层还没生成。对我说「初始化记忆」，我会跑 memory_init。'
-              : cur.text || '(空)',
+              ? h('div', { style: { color: C.fg3 } }, '这一层还没生成。对我说「初始化记忆」，我会跑 memory_init。')
+              : cur.text
+                ? renderMd(cur.text)
+                : h('div', { style: { color: C.fg3 } }, '(空)'),
         ),
       );
 
-      // ── 底层小卡（只给体量，不给正文）──
+      // ── 三张小卡：给「里面有什么」，点开看全文 ──
       const minors = ['l0', 'l2', 'l3'].map((k) => {
         const r = byKey[k];
+        const on = active === k;
         if (!r) {
-          return h('div', { key: k, style: { border: '1px solid ' + C.line, borderRadius: 12, padding: '10px 13px', background: C.bg } },
-            h('div', { style: { fontSize: 12, color: C.fg2 } }, k.toUpperCase()),
-            h('div', { style: { fontSize: 16, fontWeight: 700, marginTop: 3 } }, '…'));
+          return h('div', { key: k, style: { border: '1px solid ' + C.line, borderRadius: 14, padding: '11px 13px', background: C.bg } },
+            h('div', { style: { fontSize: 11, color: C.fg3 } }, k.toUpperCase()));
         }
+        const pct = total > 0 && typeof r.bytes === 'number' ? Math.max(2, Math.round((r.bytes / total) * 100)) : 0;
         return h(
           'div',
           {
             key: k,
-            title: '点一下看内容 · ' + r.file,
-            onClick: () => setActive(active === k ? 'l1' : k),
+            title: '点一下看全文 · ' + r.file,
+            onClick: () => setActive(on ? 'l1' : k),
             style: {
-              border: '1px solid ' + (active === k ? C.brand : C.line), borderRadius: 12, padding: '10px 13px',
-              background: active === k ? 'color-mix(in srgb,' + C.brand + ' 8%,' + C.bg + ')' : C.bg,
-              display: 'flex', flexDirection: 'column', gap: 2, cursor: 'pointer',
-              transition: 'border-color .15s ease,background .15s ease',
+              border: '1px solid ' + (on ? C.brand : C.line), borderRadius: 14, padding: '11px 13px 10px',
+              background: on ? mix(C.brand, 8, C.bg) : C.bg,
+              display: 'flex', flexDirection: 'column', gap: 5, cursor: 'pointer',
+              transition: 'border-color .15s ease,background .15s ease,transform .15s ease',
+              position: 'relative', overflow: 'hidden',
             },
           },
           h(
             'div',
             { style: { display: 'flex', alignItems: 'baseline', gap: 7 } },
-            h('span', { style: { fontSize: 11, fontWeight: 700, color: C.fg3, letterSpacing: '.06em' } }, r.name),
-            h('span', { style: { fontSize: 12, color: r.key === 'l0' ? C.brand : C.fg2 } }, r.title),
+            h('span', { style: { fontSize: 11, fontWeight: 700, color: C.fg3, letterSpacing: '.08em' } }, r.name),
+            h('span', { style: { fontSize: 12.5, color: C.fg2 } }, r.title),
             h('span', { style: { fontSize: 10.5, color: C.fg3, marginLeft: 'auto' } }, r.hint),
           ),
-          h(
-            'div',
-            { style: { fontSize: 17, fontWeight: 700, fontVariantNumeric: 'tabular-nums', lineHeight: 1.25 } },
-            r.missing ? '未建' : fmtBytes(r.bytes),
-          ),
-          h(
-            'div',
-            { style: { fontSize: 11, color: C.fg3 } },
-            r.missing
-              ? '这一层还没生成'
-              : r.key === 'l0'
-                ? (r.text || '').split(/\r?\n/).filter((x) => /^\s*-/.test(x)).length + ' 条'
-                : r.key === 'l2'
-                  ? '问起具体事才整读'
-                  : '按关键词检索',
-          ),
+          h('div', { style: { fontSize: 16, fontWeight: 700, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 } },
+            r.missing ? '未建' : fmtBytes(r.bytes)),
+          h('div', { style: { fontSize: 11, color: C.fg3, lineHeight: 1.5, minHeight: 32 } }, digest(r)),
+          h('div', { style: { height: 2, borderRadius: 2, background: mix(C.fg3, 14), overflow: 'hidden' } },
+            h('div', { style: { width: pct + '%', height: '100%', background: mix(C.brand, 55) } })),
         );
       });
 
@@ -322,29 +428,28 @@ window.__ModuleLoader__.load({
         minors,
       );
 
+      const memoryEmpty = !((byKey.l2 && byKey.l2.bytes) || (byKey.l3 && byKey.l3.bytes));
+
       // ── 底栏 ──
       const footer = h(
         'div',
-        {
-          style: {
-            display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
-            fontSize: 11.5, color: C.fg3, flex: '0 0 auto',
-          },
-        },
-        h('span', null, '这个页签只读。'),
-        h('span', { style: { color: C.fg2 } }, '要改：'),
-        h('span', null, '对我说「记一条 …」'),
+        { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 11.5, color: C.fg3, flex: '0 0 auto' } },
+        memoryEmpty &&
+          h('span', { style: { color: C.brand, marginRight: 6 } }, '有旧笔记？说「导入我原来的记忆」'),
+        h('span', null, '只读视图。要改：'),
+        h('span', { style: { color: C.fg2 } }, '「记一条 …」'),
         h('span', { style: { opacity: 0.5 } }, '·'),
-        h('span', null, '「做下梦」'),
+        h('span', { style: { color: C.fg2 } }, '「做下梦」'),
         h('span', { style: { opacity: 0.5 } }, '·'),
-        h('span', null, '「查一下 …」'),
+        h('span', { style: { color: C.fg2 } }, '「查一下 …」'),
         h('span', { style: { opacity: 0.5 } }, '·'),
-        h('span', null, 'L1 改坏了就说「把 L1 修回来」'),
-        runtime.probe.error &&
+        h('span', { style: { color: C.fg2 } }, '「把 L1 修回来」'),
+        !memoryEmpty &&
+          runtime.probe.error &&
           h('span', { style: { marginLeft: 'auto', color: C.err, fontSize: 10.5 } }, '诊断: ' + runtime.probe.error),
       );
 
-      return h('div', { style: shell }, header, bigCard, minorGrid, footer);
+      return h('div', { style: shell }, h('style', null, CSS), header, bigCard, minorGrid, footer);
     }
 
     return {

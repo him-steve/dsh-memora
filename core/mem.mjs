@@ -167,7 +167,7 @@ const FALLBACK = {
   'L0_RECENT.md':
     '# L0 便利贴\n\n> 当天要办的事、临时的数。一周内用得上，过期就该内化或丢掉。\n> 不进检索，不参与 recall。\n\n## 近期\n',
   'L1_CORE_MEMORY.md':
-    '# L1 常驻规矩\n\n> 每轮都花钱。只放两样：不遵守会出事故的规矩 + 记忆怎么用。\n\n## 记忆怎么用\n\n- 你每轮只看到本文件，它不是全部记忆。\n- 要动设备、磁盘、端口、路径、凭据：给命令之前先 `memory_recall` 查，查不到就说不确定。\n- 近两周的事看 `L0_RECENT.md`。\n- 随手记用 `memory_append`。\n- 攒到 20 条或满一周，做一次梦：`memory_dream` → 归纳进 L2/L3 → `memory_dream_commit` 清场。\n\n## 身份与语气\n\n- 结论先行，短，不哄。\n\n## 硬边界\n\n- 删数据、装软件、花钱、开公网、动私人文件：先说影响，等点头。\n',
+    "# L1 常驻规矩\n\n## 记忆怎么用\n\n- 旧事查记忆：设备、地址、路径、凭据、旧决定，答之前先 `memory_recall`；查不到就说不知道，别编。\n- 顺序：recall → 不够整读 L2 → 再 grep L3_RAW → 近两周看 L0。\n- 随口一条 `memory_append` 进缓冲；硬事实写 L2，有理由的历史写 L3。\n- 做梦：`memory_archive` → `memory_triage` → 归纳 → `memory_triage_commit`。听见「做下梦」、缓冲满 20、隔 7 天就跑。\n- 改本文件先问主人。\n\n## 该记什么\n\n- 世界的属性可记：设备、地址、路径、账号规则、项目状态、决定和理由。\n- 主人的习惯等他开口，别替他定。\n- 凭据只写指针，不写密码。\n- 过期就删。\n\n## 身份\n\n- 中文，结论先行，短。别哄，别 AI 味。\n- 不确定就说不确定。\n\n## 硬边界\n\n- 删数据、装软件、花钱、开公网、动私人文件：先说影响，等点头。其余自决。\n- 侦察先只读，一次一条命令，日志只抓报错。\n- 同一个错两次，停下说人话。\n\n## 交付\n\n- 改动留回滚，改完带标记。\n",
   'L2_KNOWLEDGE.md':
     '# L2 热知识\n\n> 按需整读，不注入。一条一行，讲清「是什么 + 在哪 + 什么时候有效」。\n\n## 一、饲主档案\n\n## 二、设备与环境\n\n## 三、地址与入口\n\n## 四、常用命令\n\n## 五、项目状态\n',
   'L3_ARCHIVE_MEMORY.md':
@@ -175,7 +175,7 @@ const FALLBACK = {
   'TOPICS.md':
     '# 主题索引\n\n> 本文件由 `mem.mjs` 自动生成，不要手改。\n> 内容来自 `memory/topics/*.md` 的文件名与首行标题。\n',
   'AGENTS_SNIPPET.md':
-    '<!-- dsh-memory-layers v1 -->\n\n## 记忆\n\n本工作区的长期记忆在 `memory/`，分五层：\n\n- `memory/L1_CORE_MEMORY.md` 是每轮都读的规矩，你的 `AGENTS.md` 已镜像它。\n- 涉及**具体设备、地址、路径、凭据、旧决定**：先查再答，查不到就说不确定。\n- 查法：`node memory/scripts/mem.mjs recall "关键词"`（或对话里用 `memory_recall`）。\n- 要记一件事：`memory_append`。攒到 20 条或满一周做一次梦：`memory_dream` → `memory_dream_commit`。\n- 原文在 `memory/L3_RAW/`，只有摘要对不上时才去翻。\n',
+    "<!-- dsh-memory-layers v1 -->\n\n## 记忆\n\n这个工作区有长期记忆，在 `memory/` 下。\n\n- 涉及**具体设备、地址、路径、凭据、旧决定**：先查再答，查不到就说不确定，别凭印象编。\n- 查法：`memory_recall \"关键词\"`，或命令行 `node memory/scripts/mem.mjs recall \"关键词\"`。\n- 要记一件事：`memory_append`（默认进缓冲）。\n- 做一次梦：`memory_archive` → `memory_triage` → 归纳 → `memory_triage_commit`。缓冲满 20 条或满一周就跑。\n- 每轮必读的规矩在 `memory/L1_CORE_MEMORY.md`；查不到再往 `L2_KNOWLEDGE.md`、`L3_ARCHIVE_MEMORY.md` 找；原文在 `memory/L3_RAW/`，只有摘要对不上才翻。\n",
   '.gitignore': '# 默认不把记忆纳入版本控制。要私有备份，删掉下面几行。\n*\n!.gitignore\n',
 }
 
@@ -701,8 +701,10 @@ export function recall({ root, cfg = {}, query = '', limit = 40, includeRaw = fa
     const lines = splitLines(text)
     for (let i = 0; i < lines.length; i++) {
       const low = lines[i].toLowerCase()
-      // 跳过模板里的 `>` 说明行和 `## ` 标题，避免把使用说明当成记忆命中
+      // 跳过模板里的 `>` 说明行、`## ` 标题、带 [dsh-managed] 的模板抬头，
+      // 否则「按关键词检索」这种说明文字会被当成记忆命中。
       if (low.startsWith('>') || low.startsWith('## ')) continue
+      if (low.includes('[dsh-managed]')) continue
       if (low.includes('……') || low.includes('（为什么')) continue
       let score = 0
       for (const t of probeList) {
@@ -852,7 +854,7 @@ export function dream({ root, cfg = {} } = {}) {
     raw: rawFiles,
     next: [
       '把这些条目归纳成 L2 事实（一条一行）和 L3 记录（结论+理由+时间）。',
-      '调 memory_dream_commit({ root, l3Summary, l2Append?, digest })。',
+      '调 memory_triage_commit({ root, l3Summary, l2Append?, digest })。',
       'digest 必须原样带回，否则 commit 会拒绝（防止期间又写了新条目）。',
     ],
   }
@@ -887,7 +889,7 @@ export function commit({ root, cfg = {}, l3Summary = '', l2Append = [], digest =
   if (digest !== nowDigest) {
     throw new MemError(
       'BUFFER_CHANGED',
-      `缓冲在 dream 之后变了（dream 时 ${digest}，现在 ${nowDigest}）。重新跑一次 memory_dream，再 commit。`,
+      `缓冲在 dream 之后变了（dream 时 ${digest}，现在 ${nowDigest}）。重新跑一次 memory_triage，再 commit。`,
     )
   }
 

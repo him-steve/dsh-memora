@@ -120,6 +120,9 @@ const initTool = defineTool({
       '如果是用户第一次用（刚刚让建的），别直接就完事——接着问三个问题，一次问完：',
       '① 怎么称呼你；② 这台机器你主要拿来做什么；③ 有什么我必须守的规矩（比如别删数据、别花钱、别开公网）。',
       '拿到回答就分拣：规矩进 L1（改完记得提醒重跑 init 或手动镜像进 AGENTS.md）、具体事实进 L2、有理由的历史进 L3。',
+      '',
+      '问完再补一句：如果这个人以前用过别的 AI（有 AGENTS.md / CLAUDE.md / .cursorrules / NOTES.md），',
+      '说一句「导入我原来的记忆」，就调 memory_import 读一遍，按同样的规则分拣进去，别让他重讲一遍。',
     )
     return out.join('\n')
   },
@@ -215,7 +218,7 @@ const triageCommitTool = defineTool({
   description:
     '做梦第二步：落盘并清场。把 l3Summary 写成 L3 的「做梦整理」一节，把 l2Append 的行追加到 L2 指定节（只能追加到已存在的 ## 节），归档缓冲和 L0 到 applied/，写上次做梦日期，并把 sessions 里的原文标记为「已提炼」。必须带 memory_triage 返回的 digest，缓冲变过就拒绝。',
   parameters: {
-    digest: { type: 'string', required: true, description: 'memory_dream 返回的 digest，原样带回。' },
+    digest: { type: 'string', required: true, description: 'memory_triage 返回的 digest，原样带回。' },
     l3Summary: {
       type: 'string',
       required: true,
@@ -382,13 +385,14 @@ const restoreTool = defineTool({
 // 为什么不放页面按钮：客户端没有写通道，第三方注册不了 Remote，
 // 页面说的话进不来；而命令是 host 自己受理的。
 const DREAM_PROMPT = [
-  '做一次梦：把记忆缓冲整理进 L2/L3。',
-  '',
-  '步骤：',
-  '1. 先调 memory_dream 拿缓冲条目和 digest；',
-  '2. 逐条判断：具体事实进 L2（一条一行，讲清是什么+在哪+何时有效）；有理由的历史进 L3（结论/理由/后果）；没复用价值的直接丢；',
-  '3. 调 memory_dream_commit，带上刚才的 digest 落盘清场；',
-  '4. 简短告诉主人：这轮进了几条 L2、几条 L3、丢了什么、下次什么时候再做。',
+  "做一次梦：把会话原文、缓冲和便利贴整理进 L2/L3。",
+  "",
+  "步骤：",
+  "1. 先调 memory_archive，把没归档过的会话导成 memory/L3_RAW/ 原文；",
+  "2. 再调 memory_triage 拿缓冲条目、待提炼原文清单和 digest；",
+  "3. 逐条判断：具体事实进 L2（一条一行，讲清是什么+在哪+何时有效）；有理由的历史进 L3（结论/理由/后果）；没复用价值的直接丢；",
+  "4. 调 memory_triage_commit，带上刚才的 digest 落盘清场；",
+  "5. 简短告诉主人：这轮进了几条 L2、几条 L3、丢了什么、下次什么时候再做。",
 ].join('\n')
 
 const dreamCommand = {
