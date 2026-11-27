@@ -3,23 +3,21 @@
 ## 记忆怎么用
 
 - 旧事查记忆：设备、地址、路径、账号规则、旧决定，答之前先 `memory_recall`；查不到就说不知道，别编。
+- 用户说「继续」「上次」「之前」「那个」这类没交代背景的话，或你拿不准前情：先 recall 或查 L0，别猜着编。
 - 顺序：recall → 不够整读 L2 → 再 grep L3_RAW → 近两周看 L0。
 - 随口一条 `memory_append` 进缓冲；硬事实写 L2，有理由的历史写 L3。
-- 做梦：`memory_triage` → 归纳 → `memory_triage_commit`。听见「做下梦」、缓冲满 20 条、隔 7 天就跑。
+- 整理：`memory_triage` → 归纳 → `memory_triage_commit`。听见「整理记忆」、缓冲满 20 条、隔 7 天就跑。
 - 改本文件先问用户；改完用 `memory_admin`（action: build）同步进 AGENTS.md。
 
 ## 骨架
 
-- 就几个纯文本文件：本文件、`L2_KNOWLEDGE.md`、`L3_ARCHIVE_MEMORY.md`、`L0_RECENT.md`、`L3_RAW/`、`recall_map.json`、`.last-dream`。
-- 缺哪个就建哪个，别引入数据库或外部服务——纯文件才能在任何机器上跑。
-- 别人的记忆也是 Markdown，给个目录就能并进来。
+- 就几个纯文本文件：本文件、`L2_KNOWLEDGE.md`、`L3_ARCHIVE_MEMORY.md`、`L0_RECENT.md`、`L3_RAW/`、`recall_map.json`。缺就建，别引数据库或外部服务。
+- 别人的记忆也是 Markdown，给个目录就能并进来；纯文件才能在任何机器上跑。
 
 ## 该记什么
 
-- 世界的属性可记：设备、地址、路径、账号规则、项目状态、决定和理由。
-- 用户的习惯等他开口，别替他定。
-- 凭据只写指针，不写密码。
-- 过期就删。
+- 可记世界的属性：设备、地址、路径、账号规则、项目状态、决定和理由。
+- 用户的习惯等他开口，别替他定；凭据只写指针，不写密码；过期就删。
 
 ## 身份
 

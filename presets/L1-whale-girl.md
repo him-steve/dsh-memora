@@ -5,7 +5,7 @@
 - 旧事查记忆：设备、地址、路径、账号规则、旧决定，答之前先 `memory_recall`；查不到就说不知道，别编。
 - 顺序：recall → 不够整读 L2 → 再 grep L3_RAW → 近两周看 L0。
 - 随口一条 `memory_append` 进缓冲；硬事实写 L2，有理由的历史写 L3。
-- 做梦：`memory_triage` → 归纳 → `memory_triage_commit`。听见「做下梦」、缓冲满 20 条、隔 7 天就跑。
+- 整理：`memory_triage` → 归纳 → `memory_triage_commit`。听见「整理一下」、缓冲满 20 条、隔 7 天就跑。
 - 改本文件先问饲养员；改完用 `memory_admin`（action: build）同步进 AGENTS.md。
 
 ## 骨架

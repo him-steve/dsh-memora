@@ -56,7 +56,7 @@ function fail(message) {
 const statusTool = defineTool({
   name: 'memory_status',
   description:
-    '看记忆系统状态：五层各多少字节、L1 是否超预算、缓冲攒了几条、上次做梦是几天前、有哪些主题文件。不读正文。',
+    '看记忆系统状态：五层各多少字节、L1 是否超预算、缓冲攒了几条、上次整理是几天前、有哪些主题文件。不读正文。',
   parameters: {
     root: {
       type: 'string',
@@ -67,7 +67,7 @@ const statusTool = defineTool({
     const root = resolveRoot(args, exec)
     if (!root) return fail(NO_ROOT)
     const s = mem.status({ root })
-    // 顺手把 AGENTS.md 里的「该做梦了」刷新一下：模型每轮读 AGENTS.md，
+    // 顺手把 AGENTS.md 里的「该整理了」刷新一下：模型每轮读 AGENTS.md，
     // 不刷新的话它永远不知道日子过了。build 内容没变就不写盘。
     try {
       mem.build({ root })
@@ -80,11 +80,11 @@ const statusTool = defineTool({
         `${l.title.padEnd(10)} ${String(l.bytes).padStart(7)} B / ${String(l.lines).padStart(3)} 行${budget}${flag}`,
       )
     }
-    lines.push('', `缓冲：${s.buffer.lines} 条（满 ${s.buffer.limit} 条该做梦）`)
+    lines.push('', `缓冲：${s.buffer.lines} 条（满 ${s.buffer.limit} 条该整理）`)
     lines.push(
-      `上次做梦：${s.dream.lastAt ?? '从未'}` +
+      `上次整理：${s.dream.lastAt ?? '从未'}` +
         (s.dream.daysAgo !== null ? `（${s.dream.daysAgo} 天前）` : '') +
-        (s.dream.due ? '  ⚠ 该做梦了' : s.dream.hint ? '  💭 可以顺嘴问一句' : ''),
+        (s.dream.due ? '  ⚠ 该整理了' : s.dream.hint ? '  💭 可以顺嘴问一句' : ''),
     )
     lines.push(`原文：${s.raw.count} 个文件，${s.raw.bytes} 字节`)
     if (s.global) {
@@ -96,7 +96,7 @@ const statusTool = defineTool({
     }
     if (s.topics.length) lines.push(`主题：${s.topics.map((t) => t.title).join('、')}`)
     if (s.health && s.health.issues.length) {
-      lines.push('', s.health.ok ? '结构提醒：' : '⚠ 结构有问题（做梦会被拒绝，先修）：')
+      lines.push('', s.health.ok ? '结构提醒：' : '⚠ 结构有问题（整理会被拒绝，先修）：')
       for (const i of s.health.issues) {
         lines.push(`${i.level === 'error' ? '✗' : '·'} ${i.msg}`)
       }
@@ -138,7 +138,7 @@ const initTool = defineTool({
         `接入：L1 ${ex.l1Bytes || 0} 字节、L2 ${ex.l2Facts || 0} 条事实、L3 ${ex.l3Sections || 0} 段历史、L3_RAW ${ex.rawFiles || 0} 篇原文。`,
         '一个文件都没动：没建模板、没往 AGENTS.md 写东西、没摆全量扫描提示。',
         '',
-        '现在就能用：memory_recall 查、memory_append 记、memory_triage 做梦。',
+        '现在就能用：memory_recall 查、memory_append 记、memory_triage 整理。',
         '要把它接进 AGENTS.md（模型每轮都读到）：先问用户，同意后 memory_admin({action:"build", allowAppend: true})。',
         '想补快照 / 自检 / 定时脚本：memory_admin({action:"onboarding-status"}) 看缺什么，setup 一次做完（同样先问）。',
       ].join(String.fromCharCode(10))
@@ -194,7 +194,7 @@ const initTool = defineTool({
         : [
             '这个工作区是新开的，没有旧对话要扫——全量扫描对它没意义，别去扫。',
             '快照、自检、定时脚本 init 已经顺手装好了（memory_backups/、memory/scripts/tick.*），首启就算完成。',
-            '之后正常用：每 7 天、或缓冲满 20 条，做一次梦（memory_triage → memory_triage_commit）就够了。',
+            '之后正常用：每 7 天、或缓冲满 20 条，整理记忆（memory_triage → memory_triage_commit）就够了。',
             '只有一种情况要回头扫：用户以前在别的机器/别的工具里攒了记录，或者他明确说「把我以前的对话全导一遍」。',
           ]),
       '',
@@ -272,7 +272,7 @@ ${r.file}
 const appendTool = defineTool({
   name: 'memory_append',
   description:
-    '记一条到记忆。默认进缓冲（temp_new_memory.log），等做梦时再整理进 L2/L3。也可直接指定 layer：l0（当天便利贴）、l2（热知识）、l3（归档）。l1 会被拒绝——那层每轮都进上下文，必须人确认。',
+    '记一条到记忆。默认进缓冲（temp_new_memory.log），等整理时再整理进 L2/L3。也可直接指定 layer：l0（当天便利贴）、l2（热知识）、l3（归档）。l1 会被拒绝——那层每轮都进上下文，必须人确认。',
   parameters: {
     text: { type: 'string', required: true, description: '要记的内容，一句话讲清事实。' },
     layer: {
@@ -287,9 +287,9 @@ const appendTool = defineTool({
     const r = mem.append({ root, text: args.text, layer: args.layer || 'buffer' })
     const where = r.layer === 'buffer' ? `缓冲（现 ${r.lines} 条）` : r.target
     const long = String(args.text || '').length > 4000
-      ? '\n⚠ 这条 ' + String(args.text).length + ' 字，比一般的记忆条目长得多。缓冲里的每一条都会进做梦时的上下文，太长会挤掉别的条目——建议拆成几条，或只留结论。'
+      ? '\n⚠ 这条 ' + String(args.text).length + ' 字，比一般的记忆条目长得多。缓冲里的每一条都会进整理时的上下文，太长会挤掉别的条目——建议拆成几条，或只留结论。'
       : ''
-    // 缓冲一变，AGENTS.md 里的「该做梦了」可能刚从无到有；写进去，下一轮模型就看见了。
+    // 缓冲一变，AGENTS.md 里的「该整理了」可能刚从无到有；写进去，下一轮模型就看见了。
     try {
       mem.build({ root })
     } catch {}
@@ -330,7 +330,7 @@ const recallTool = defineTool({
 const triageTool = defineTool({
   name: 'memory_triage',
   description:
-    '做梦第一步：备料。返回上次做梦时间、缓冲条目、L0 便利贴、手机随手记、以及「已归档但还没提炼过」的原文清单（这才是做梦的主要原料），外加一个 digest。归纳完调 memory_triage_commit 提交，digest 原样带回。',
+    '整理第一步：备料。返回上次整理时间、缓冲条目、L0 便利贴、手机随手记、以及「已归档但还没提炼过」的原文清单（这才是整理的主要原料），外加一个 digest。归纳完调 memory_triage_commit 提交，digest 原样带回。用户说「整理记忆」「整理一下记忆」时就是调这个。',
   parameters: {
     maxPending: { type: 'number', description: '一次列多少篇未提炼原文，默认 8，全量扫描时可以给 50。' },
     root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
@@ -341,7 +341,7 @@ const triageTool = defineTool({
     const maxPending = Number(args.maxPending) > 0 ? Math.floor(Number(args.maxPending)) : 8
     const r = mem.triage({ root, maxPending })
     const out = [
-      `上次做梦：${r.lastAt ?? '从未'}` + (r.daysAgo !== null ? `（${r.daysAgo} 天前）` : ''),
+      `上次整理：${r.lastAt ?? '从未'}` + (r.daysAgo !== null ? `（${r.daysAgo} 天前）` : ''),
       `缓冲 digest：${r.buffer.digest}`,
       '',
       `缓冲里的条目（${r.buffer.lines.length} 条）：`,
@@ -353,7 +353,7 @@ const triageTool = defineTool({
       `原文：共 ${r.raw.total} 个，其中 ${r.raw.pendingTotal} 个还没提炼过（下面只列最新 ${r.raw.pending.length} 篇，一次挑 3-8 篇就够，剩下的下次）`,
       '',
       r.raw.pending.length
-        ? '未提炼原文（做梦的主要原料）：\n' +
+        ? '未提炼原文（整理的主要原料）：\n' +
           r.raw.pending.map((x) => `  ${x.file}  ${x.lines} 行 / ${x.bytes} 字节`).join('\n')
         : '未提炼原文：（没有，全提炼过了）',
       '',
@@ -376,7 +376,7 @@ const triageTool = defineTool({
 const triageCommitTool = defineTool({
   name: 'memory_triage_commit',
   description:
-    '做梦第二步：落盘并清场。把 l3Summary 写成 L3 的「做梦整理」一节，把 l2Append 的行追加到 L2 指定节（只能追加到已存在的 ## 节），归档缓冲和 L0 到 applied/，写上次做梦日期，并把 sessions 里的原文标记为「已提炼」。必须带 memory_triage 返回的 digest，缓冲变过就拒绝。',
+    '整理第二步：落盘并清场。把 l3Summary 写成 L3 的「整理」一节，把 l2Append 的行追加到 L2 指定节（只能追加到已存在的 ## 节），归档缓冲和 L0 到 applied/，写上次整理日期，并把 sessions 里的原文标记为「已提炼」。必须带 memory_triage 返回的 digest，缓冲变过就拒绝。',
   parameters: {
     digest: { type: 'string', required: true, description: 'memory_triage 返回的 digest，原样带回。' },
     l3Summary: {
@@ -441,7 +441,7 @@ const triageCommitTool = defineTool({
     }
     out.push(`归档：${r.archived.length ? r.archived.map((a) => a.split(/[\\/]/).slice(-2).join('/')).join('、') : '无（缓冲本来就空）'}`)
     if (r.triaged) out.push(`台账：${r.triaged} 个原文标记为已提炼`)
-    out.push(`下次做梦：${r.nextDream} 之后，或缓冲满 20 条时`)
+    out.push(`下次整理：${r.nextDream} 之后，或缓冲满 20 条时`)
     const donePending = mem.triageState({ root, maxPending: 1 }).pendingTotal
     const sd = dshSessionsDir()
     const doneRemain = sd ? archive.scanState({ root, sessionsDir: sd }).remaining : null
@@ -594,7 +594,7 @@ const onboardingTool = defineTool({
       return (
         '✅ 首启引导完成，AGENTS.md 顶上的强制提示已经摘掉。' +
         (auto.length ? `（顺手补做：${auto.join('、')}）` : '') +
-        '之后按正常作息做梦就行。'
+        '之后按正常作息整理就行。'
       )
     }
 
@@ -772,12 +772,12 @@ const restoreTool = defineTool({
 
 // ── 斜杠命令 ────────────────────────────────────────────────────────
 
-// /dream 是「一键做梦」的可行形态：命令走官方通道（ctx.commands），
+// /dream 是「一键整理」的可行形态：命令走官方通道（ctx.commands），
 // 处理器能直接拿到 agent，用 followup 排一轮真正的工作。
 // 为什么不放页面按钮：客户端没有写通道，第三方注册不了 Remote，
 // 页面说的话进不来；而命令是 host 自己受理的。
 const DREAM_PROMPT = [
-  "做一次梦：把会话原文、缓冲和便利贴整理进 L2/L3。",
+  "整理记忆：把会话原文、缓冲和便利贴整理进 L2/L3。",
   "",
   "步骤：",
   "1. 先调 memory_admin（action: archive），把没归档过的会话导成 memory/L3_RAW/ 原文；",

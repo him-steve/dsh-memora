@@ -257,7 +257,7 @@ window.__ModuleLoader__.load({
       '',
       '## 第一次用：它自己装完，你不用管',
       '分两种情况，它自己判断——你什么都不用选：',
-      '- **新工作区**：本来就没有历史可扫，全量扫描对它没意义，跳过。快照、自检、定时脚本在初始化那一刻就顺手装好了，红提示根本不出现。之后正常用，7 天或缓冲满 20 条做一次梦就够',
+      '- **新工作区**：本来就没有历史可扫，全量扫描对它没意义，跳过。快照、自检、定时脚本在初始化那一刻就顺手装好了，红提示根本不出现。之后正常用，7 天或缓冲满 20 条整理记忆就够',
       '- **这台机器以前就聊过**（旧对话超过 3 个）：它会在 `AGENTS.md` 顶上挂一条红提示，每轮都读，不会忘。先报一次代价（几个会话、大概多少 token），然后自己把历史扫进 `L3_RAW/` 再逐批提炼进 L2/L3，扫完自动补快照/自检/定时脚本并摘掉提示',
       '',
       '不管哪种情况，`memory_backups/<时间戳>/` 是快照，`memory/scripts/tick.vbs`（Windows，隐藏窗口，不弹命令提示符）是定时导出脚本——**只生成，不替你注册计划任务**。',
@@ -269,7 +269,7 @@ window.__ModuleLoader__.load({
       '',
       '## 怎么说它就动',
       '- 「记一条 …」→ 进缓冲，不占上下文',
-      '- 「做下梦」→ 把碎片提炼成 L2/L3。不用你记：对话里它自己会问一句「要不要整理」，隔一天或攒到 8 条就提，满 20 条或 7 天说得更硬一点——你点头才做，摇头就翻篇',
+      '- 「整理一下」→ 把碎片提炼成 L2/L3。不用你记：对话里它自己会问一句「要不要整理」，隔一天或攒到 8 条就提，满 20 条或 7 天说得更硬一点——你点头才做，摇头就翻篇',
       '- 「查一下 …」→ 搜 L2/L3，先过一遍同义词钩子',
       '- 「把 L1 修回来」→ 从 `applied/` 的备份恢复，并同步 AGENTS.md',
       '- 「开始全量扫描」→ 历史会话导成原文再逐批提炼。第一次必须做，费 token',
@@ -469,7 +469,7 @@ window.__ModuleLoader__.load({
         h('div', { style: { width: 1, height: 26, background: C.line, margin: '0 4px' } }),
         Stat('总体量', fmtBytes(total)),
         Stat('缓冲', tips.buffer === null ? '—' : tips.buffer + ' / ' + BUFFER_LIMIT, bufFull ? C.err : null),
-        Stat('上次做梦', tips.dreamDays === null ? '还没做过' : tips.dreamDays === 0 ? '今天' : tips.dreamDays + ' 天前', dreamDue ? C.err : null),
+        Stat('上次整理', tips.dreamDays === null ? '还没做过' : tips.dreamDays === 0 ? '今天' : tips.dreamDays + ' 天前', dreamDue ? C.err : null),
         alert &&
           h(
             'div',
@@ -479,7 +479,7 @@ window.__ModuleLoader__.load({
                 background: mix(C.err, 14), color: C.err, border: '1px solid ' + mix(C.err, 32),
               },
             },
-            bufFull ? '缓冲满了，该做梦' : '有 ' + tips.dreamDays + ' 天没整理',
+            bufFull ? '缓冲满了，该整理' : '有 ' + tips.dreamDays + ' 天没整理',
           ),
         softHint &&
           h(
@@ -677,7 +677,7 @@ window.__ModuleLoader__.load({
         h('span', null, '只读视图。要改：'),
         h('span', { style: { color: C.fg2 } }, '「记一条 …」'),
         h('span', { style: { opacity: 0.5 } }, '·'),
-        h('span', { style: { color: C.fg2 } }, '「做下梦」'),
+        h('span', { style: { color: C.fg2 } }, '「整理一下」'),
         h('span', { style: { opacity: 0.5 } }, '·'),
         h('span', { style: { color: C.fg2 } }, '「查一下 …」'),
         h('span', { style: { opacity: 0.5 } }, '·'),

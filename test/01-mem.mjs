@@ -76,7 +76,7 @@ const d1 = mem.dream({ root: ROOT })
 ok('dream 有 digest', /^[0-9a-f]{12}$/.test(d1.buffer.digest))
 ok('dream 列出 2 条缓冲', d1.buffer.lines.length === 2, JSON.stringify(d1.buffer.lines))
 ok('dream 列出 L0 条目', d1.l0.lines.length >= 1)
-ok('due 为真（从未做梦）', d1.due === true)
+ok('due 为真（从未整理）', d1.due === true)
 
 const c1 = mem.commit({
   root: ROOT,
@@ -85,7 +85,7 @@ const c1 = mem.commit({
   l2Append: [{ section: '## 二、设备与环境', lines: ['- 家用 NAS：home-nas / 192.0.2.10'] }],
 })
 ok('commit 成功', c1.ok === true)
-ok('L3 有做梦整理', fs.readFileSync(path.join(ROOT,'memory','L3_ARCHIVE_MEMORY.md'),'utf8').includes('做梦整理'))
+ok('L3 有整理', fs.readFileSync(path.join(ROOT,'memory','L3_ARCHIVE_MEMORY.md'),'utf8').includes('整理'))
 ok('L2 追加成功', c1.l2[0] && c1.l2[0].added === 1, JSON.stringify(c1.l2))
 ok('缓冲已清空', fs.readFileSync(path.join(ROOT,'memory','temp_new_memory.log'),'utf8').trim() === '')
 ok('.last-dream 已写', fs.existsSync(path.join(ROOT,'memory','.last-dream')))
@@ -112,7 +112,7 @@ const s = mem.status({ root: ROOT })
 ok('四层都在', s.layers.every(l => l.exists))
 ok('L1 有预算', s.layers.find(l=>l.id==='l1').budget === 1800)
 ok('缓冲 0 条', s.buffer.lines === 0)
-ok('做梦日期已记', !!s.dream.lastAt)
+ok('整理日期已记', !!s.dream.lastAt)
 ok('原文目录统计存在', typeof s.raw.count === 'number')
 
 console.log('\n[11] L1 超预算')

@@ -57,7 +57,7 @@ const fresh = (tag) => {
   fs.writeFileSync(path.join(dir, 'inbox.log'), '- 手机上记的一条：路由器换了\n', 'utf8');
   const t = mem.triage({ root });
   const seen = JSON.stringify(t).includes('路由器换了');
-  rec('memo 目录能被做梦看见', '中', seen ? 'ok' : 'WARN', `triage 里有=${seen} memo.lines=${t.memo && t.memo.lines}`);
+  rec('memo 目录能被整理看见', '中', seen ? 'ok' : 'WARN', `triage 里有=${seen} memo.lines=${t.memo && t.memo.lines}`);
 }
 
 // 4. topics/ 主题文件能被 recall 搜到

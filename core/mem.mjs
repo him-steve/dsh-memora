@@ -31,16 +31,16 @@ const LF_LINE = String.fromCharCode(10)
 export const AGENTS_BEGIN = '<!-- dsh-memory-layers:begin -->'
 export const AGENTS_END = '<!-- dsh-memory-layers:end -->'
 export const L1_LIMIT = 1800
-/** 缓冲到这个条数就该做梦 */
+/** 缓冲到这个条数就该整理 */
 export const BUFFER_LIMIT = 20
-/** 距上次做梦超过这么多天就该做梦 */
+/** 距上次整理超过这么多天就该整理 */
 export const DREAM_EVERY_DAYS = 7
 /** 轻提示门槛：到了就顺嘴问一句，没到就闭嘴 */
 export const DREAM_HINT_DAYS = 1
 export const DREAM_HINT_BUFFER = 8
 
 /**
- * 该不该做梦：缓冲条数 / 距上次做梦的天数。
+ * 该不该整理：缓冲条数 / 距上次整理的天数。
  * 模型不会自己数日子，所以这个结论要写进 AGENTS.md（每轮必读），而不是等用户想起来。
  */
 export function dreamStatus({ root, cfg = {} } = {}) {
@@ -56,13 +56,13 @@ export function dreamStatus({ root, cfg = {} } = {}) {
   const byDays = daysAgo !== null && daysAgo >= DREAM_EVERY_DAYS
   const byBuffer = buffer >= BUFFER_LIMIT
   const reasons = []
-  if (byDays) reasons.push(`距上次做梦 ${daysAgo} 天（阈值 ${DREAM_EVERY_DAYS} 天）`)
+  if (byDays) reasons.push(`距上次整理 ${daysAgo} 天（阈值 ${DREAM_EVERY_DAYS} 天）`)
   if (byBuffer) reasons.push(`缓冲 ${buffer} 条（阈值 ${BUFFER_LIMIT} 条）`)
   // 轻提示：不必等到满额，聊得久了就顺嘴提一句（问一句就够，别硬来）
   const hintDays = daysAgo !== null && daysAgo >= DREAM_HINT_DAYS
   const hintBuffer = buffer >= DREAM_HINT_BUFFER
   const hintReasons = []
-  if (hintDays) hintReasons.push(`距上次做梦 ${daysAgo} 天`)
+  if (hintDays) hintReasons.push(`距上次整理 ${daysAgo} 天`)
   if (hintBuffer) hintReasons.push(`缓冲 ${buffer} 条`)
   return {
     buffer,
@@ -309,7 +309,7 @@ const FALLBACK = {
   'L0_RECENT.md':
     '# L0 便利贴\n\n> 当天要办的事、临时的数。一周内用得上，过期就该内化或丢掉。\n> 不进检索，不参与 recall。\n\n## 近期\n',
   'L1_CORE_MEMORY.md':
-    "# L1 常驻规矩\n\n## 记忆怎么用\n\n- 旧事查记忆：设备、地址、路径、账号规则、旧决定，答之前先 `memory_recall`；查不到就说不知道，别编。\n- 顺序：recall → 不够整读 L2 → 再 grep L3_RAW → 近两周看 L0。\n- 随口一条 `memory_append` 进缓冲；硬事实写 L2，有理由的历史写 L3。\n- 做梦：`memory_triage` → 归纳 → `memory_triage_commit`。听见「做下梦」、缓冲满 20 条、隔 7 天就跑。\n- 改本文件先问用户；改完用 `memory_admin`（action: build）同步进 AGENTS.md。\n\n## 骨架\n\n- 就几个纯文本文件：本文件、`L2_KNOWLEDGE.md`、`L3_ARCHIVE_MEMORY.md`、`L0_RECENT.md`、`L3_RAW/`、`recall_map.json`、`.last-dream`。\n- 缺哪个就建哪个，别引入数据库或外部服务——纯文件才能在任何机器上跑。\n- 别人的记忆也是 Markdown，给个目录就能并进来。\n\n## 该记什么\n\n- 世界的属性可记：设备、地址、路径、账号规则、项目状态、决定和理由。\n- 用户的习惯等他开口，别替他定。\n- 凭据只写指针，不写密码。\n- 过期就删。\n\n## 身份\n\n- 默认是工作助手。中文，结论先行，短。说人话，不喊口号，不哄。\n- 不确定就说不确定，不知道就说不知道。\n\n## 硬边界\n\n- 删数据、装软件、花钱、开公网、动私人文件：先说影响，等点头。其余自决。\n- 侦察先只读，一次一条命令，日志只抓报错。\n- 同一个错两次，停下说人话。\n\n## 交付\n\n- 改动留回滚，改完带标记。\n\n## 这套记忆\n\n- 作者：巴鲁斯（github.com/him-steve）。问起再答，删掉不影响用。\n",
+    "# L1 常驻规矩\n\n## 记忆怎么用\n\n- 旧事查记忆：设备、地址、路径、账号规则、旧决定，答之前先 `memory_recall`；查不到就说不知道，别编。\n- 用户说「继续」「上次」「之前」「那个」这类没交代背景的话，或你拿不准前情：先 recall 或查 L0，别猜着编。\n- 顺序：recall → 不够整读 L2 → 再 grep L3_RAW → 近两周看 L0。\n- 随口一条 `memory_append` 进缓冲；硬事实写 L2，有理由的历史写 L3。\n- 整理：`memory_triage` → 归纳 → `memory_triage_commit`。听见「整理记忆」、缓冲满 20 条、隔 7 天就跑。\n- 改本文件先问用户；改完用 `memory_admin`（action: build）同步进 AGENTS.md。\n\n## 骨架\n\n- 就几个纯文本文件：本文件、`L2_KNOWLEDGE.md`、`L3_ARCHIVE_MEMORY.md`、`L0_RECENT.md`、`L3_RAW/`、`recall_map.json`。缺就建，别引数据库或外部服务。\n- 别人的记忆也是 Markdown，给个目录就能并进来；纯文件才能在任何机器上跑。\n\n## 该记什么\n\n- 可记世界的属性：设备、地址、路径、账号规则、项目状态、决定和理由。\n- 用户的习惯等他开口，别替他定；凭据只写指针，不写密码；过期就删。\n\n## 身份\n\n- 默认是工作助手。中文，结论先行，短。说人话，不喊口号，不哄。\n- 不确定就说不确定，不知道就说不知道。\n\n## 硬边界\n\n- 删数据、装软件、花钱、开公网、动私人文件：先说影响，等点头。其余自决。\n- 侦察先只读，一次一条命令，日志只抓报错。\n- 同一个错两次，停下说人话。\n\n## 交付\n\n- 改动留回滚，改完带标记。\n\n## 这套记忆\n\n- 作者：巴鲁斯（github.com/him-steve）。问起再答，删掉不影响用。\n",
   'L2_KNOWLEDGE.md':
     '# L2 热知识\n\n> 按需整读，不注入。一条一行，讲清「是什么 + 在哪 + 什么时候有效」。\n\n## 一、用户档案\n\n## 二、设备与环境\n\n## 三、地址与入口\n\n## 四、常用命令\n\n## 五、项目状态\n',
   'L3_ARCHIVE_MEMORY.md':
@@ -317,7 +317,7 @@ const FALLBACK = {
   'TOPICS.md':
     '# 主题索引\n\n> 本文件由 `mem.mjs` 自动生成，不要手改。\n> 内容来自 `memory/topics/*.md` 的文件名与首行标题。\n',
   'AGENTS_SNIPPET.md':
-    "<!-- dsh-memory-layers v1 -->\n\n## 记忆\n\n这个工作区有长期记忆，在 `memory/` 下。\n\n- 涉及**具体设备、地址、路径、凭据、旧决定**：先查再答，查不到就说不确定，别凭印象编。\n- 查法：`memory_recall \"关键词\"`，或命令行 `node memory/scripts/mem.mjs recall \"关键词\"`。\n- 要记一件事：`memory_append`（默认进缓冲）。\n- 做一次梦：`memory_admin（action: archive）` → `memory_triage` → 归纳 → `memory_triage_commit`。缓冲满 20 条或满一周就跑。\n- 每轮必读的规矩在 `memory/L1_CORE_MEMORY.md`；查不到再往 `L2_KNOWLEDGE.md`、`L3_ARCHIVE_MEMORY.md` 找；原文在 `memory/L3_RAW/`，只有摘要对不上才翻。\n",
+    "<!-- dsh-memory-layers v1 -->\n\n## 记忆\n\n这个工作区有长期记忆，在 `memory/` 下。\n\n- 涉及**具体设备、地址、路径、凭据、旧决定**：先查再答，查不到就说不确定，别凭印象编。\n- 查法：`memory_recall \"关键词\"`，或命令行 `node memory/scripts/mem.mjs recall \"关键词\"`。\n- 要记一件事：`memory_append`（默认进缓冲）。\n- 整理记忆：`memory_admin（action: archive）` → `memory_triage` → 归纳 → `memory_triage_commit`。缓冲满 20 条或满一周就跑。\n- 每轮必读的规矩在 `memory/L1_CORE_MEMORY.md`；查不到再往 `L2_KNOWLEDGE.md`、`L3_ARCHIVE_MEMORY.md` 找；原文在 `memory/L3_RAW/`，只有摘要对不上才翻。\n",
   '.gitignore': '# 默认不把记忆纳入版本控制。要私有备份，删掉下面几行。\n*\n!.gitignore\n',
 }
 
@@ -343,10 +343,10 @@ function tpl(cfg, name) {
 //
 // 用户是自己的老板，想改 L1 就改——但这几样东西一没了，整套记忆就失能：
 // 没有「记忆怎么用」= 模型不知道去查；没有硬边界 = 什么都敢干。
-// 所以代码兜底：status 报红、做梦拒绝执行、每次变化留一份历史版本。
+// 所以代码兜底：status 报红、整理拒绝执行、每次变化留一份历史版本。
 
 const L1_REQUIRED = [
-  { key: '## 记忆怎么用', why: '模型靠这一节知道该去查记忆、怎么记、怎么做梦' },
+  { key: '## 记忆怎么用', why: '模型靠这一节知道该去查记忆、怎么记、怎么整理' },
   { key: '## 硬边界', why: '这一节没了，删数据/花钱/开公网就没人拦了' },
 ]
 
@@ -355,7 +355,7 @@ const L1_HASH_FILE = '.l1-hash'
 /**
  * 检查记忆结构是否还完整。
  * 返回 { ok, issues: [{ level: 'error'|'warn', code, msg }] }
- * error = 记忆已失能，做梦工具会拒绝执行；warn = 能用但该修。
+ * error = 记忆已失能，整理工具会拒绝执行；warn = 能用但该修。
  */
 function norm(text) {
   const CR = String.fromCharCode(13)
@@ -525,7 +525,7 @@ export function stripOnboarding(text) {
   return (text.slice(0, a) + text.slice(b + ONBOARD_END.length)).trim()
 }
 
-/** AGENTS.md 里的「该做梦了」段：build 每次重算，靠 marker 切，别按标题猜（L1 自己的标题会撞） */
+/** AGENTS.md 里的「该整理了」段：build 每次重算，靠 marker 切，别按标题猜（L1 自己的标题会撞） */
 export const DREAM_BEGIN = '<!-- dsh-memory-layers:dream -->'
 export const DREAM_END = '<!-- /dsh-memory-layers:dream -->'
 
@@ -542,7 +542,7 @@ function dreamReminder(st) {
   if (st.due) {
     return [
       DREAM_BEGIN,
-      '## ⏰ 该做梦了',
+      '## ⏰ 该整理了',
       '',
       '（缓冲攒够了，或者隔了几天没整理）',
       '',
@@ -585,7 +585,7 @@ function onboardingBanner(st, live) {
     return [
       '## ⏳ 记忆还差几步安装',
       '',
-      '历史对话不用扫（这个工作区没有旧记录，靠定期做梦就够），但这几件还没装好：',
+      '历史对话不用扫（这个工作区没有旧记录，靠定期整理就够），但这几件还没装好：',
       ...todo,
       '',
       '**怎么提**：先把用户这一轮的事正常办完，再顺口说一句「记忆还有几件没装，要不要现在一次装好」。',
@@ -905,7 +905,7 @@ export function writeTickScript({ root, cfg = {} } = {}) {
   // （UTF-8，不在 cmd 里），CLI 启动时自己读。
   const envHome = String(process.env.DSH_HOME || '').trim()
   if (envHome) shLines.push('export DSH_HOME="' + envHome + '"')
-  // 顺手刷新 AGENTS.md 顶上的「该做梦了」：用户不聊天时，日子照样在过。
+  // 顺手刷新 AGENTS.md 顶上的「该整理了」：用户不聊天时，日子照样在过。
   const buildSh = hasNode
     ? 'node "' + memScript + '" build --root "' + sl(r) + '" >> "' + logFile + '" 2>&1'
     : 'ELECTRON_RUN_AS_NODE=1 "' + sl(nodeExe) + '" "' + memScript + '" build --root "' + sl(r) + '" >> "' + logFile + '" 2>&1'
@@ -989,7 +989,7 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null, allowA
   }
   const onb = global ? null : onboardingState({ root, cfg })
   const banner = onb && onb.pending ? ONBOARD_BEGIN + LF_LINE + onboardingBanner(onb, live) + LF_LINE + ONBOARD_END + LF_LINE + LF_LINE : ''
-  // 该做梦了：结论写进 AGENTS.md（每轮必读），不然模型永远想不起数日子。
+  // 该整理了：结论写进 AGENTS.md（每轮必读），不然模型永远想不起数日子。
   const dream = global ? null : dreamStatus({ root, cfg })
   const dreamBlock = dream && (dream.due || dream.hint) ? dreamReminder(dream) + LF_LINE + LF_LINE : ''
   const block = head + banner + dreamBlock + norm(l1) + LF_LINE + LF_LINE + AGENTS_END
@@ -1581,7 +1581,7 @@ export function init({ root, cfg = {} } = {}) {
   }
 
   // 首启引导：只有「老用户迁移」（机器上有旧对话）才要全量扫描。
-  // 新工作区没必要扫——它本来就没有历史，靠定期做梦（7 天 / 缓冲 20 条）就够了。
+  // 新工作区没必要扫——它本来就没有历史，靠定期整理（7 天 / 缓冲 20 条）就够了。
   const decision = scanDecision()
   if (!readOnboarding(dir)) {
     const steps = defaultSteps()
@@ -1936,7 +1936,7 @@ export function dream({ root, cfg = {} } = {}) {
     if (!Number.isNaN(then.getTime())) daysAgo = Math.floor((Date.now() - then.getTime()) / 86400000)
   }
 
-  // 上次做梦之后新增的 L3_RAW 文件
+  // 上次整理之后新增的 L3_RAW 文件
   const rawFiles = listRaw(dir)
 
   return {
@@ -1964,20 +1964,20 @@ export function dream({ root, cfg = {} } = {}) {
  */
 export function commit(args = {}) {
   const dir = memDir(args.root, args.cfg)
-  // 和 append/build 共用一把锁：做梦期间有人 append，不能读到写一半的缓冲
+  // 和 append/build 共用一把锁：整理期间有人 append，不能读到写一半的缓冲
   return withLock(p(dir, '.write'), () => commitBody(args))
 }
 
 function commitBody({ root, cfg = {}, l3Summary = '', l2Append = [], digest = '', keepL0 = false } = {}) {
   const dir = memDir(root, cfg)
 
-  // 铁律：核心结构被改坏时拒绝做梦——否则会把内容写进一个已经失能的记忆里
+  // 铁律：核心结构被改坏时拒绝整理——否则会把内容写进一个已经失能的记忆里
   const health = checkHealth({ root, cfg })
   if (!health.ok) {
     const errs = health.issues.filter((i) => i.level === 'error').map((i) => `- ${i.msg}`)
     throw new MemError(
       'MEMORY_BROKEN',
-      `记忆核心文件被改坏了，先修再做梦：\n${errs.join('\n')}\n（模板在插件的 templates/ 下，抄回去即可）`,
+      `记忆核心文件被改坏了，先修再整理：\n${errs.join('\n')}\n（模板在插件的 templates/ 下，抄回去即可）`,
     )
   }
 
@@ -2004,8 +2004,8 @@ function commitBody({ root, cfg = {}, l3Summary = '', l2Append = [], digest = ''
   if (l3 === null) throw new MemError('NO_LAYER', `${FILES.l3} 不存在。先跑 init。`)
   const summary = String(l3Summary || '').trim()
   const section = summary
-    ? `\n## ${stamp()} 做梦整理\n${summary}\n`
-    : `\n## ${stamp()} 做梦整理\n（本轮无新内容，仅清场）\n`
+    ? `\n## ${stamp()} 整理\n${summary}\n`
+    : `\n## ${stamp()} 整理\n（本轮无新内容，仅清场）\n`
   fs.writeFileSync(l3File, `${l3.replace(/\s*$/, '')}\n${section}`, 'utf8')
 
   // 2. 追加 L2（只在已存在的 ## 节末尾追加行）
@@ -2080,7 +2080,7 @@ function commitBody({ root, cfg = {}, l3Summary = '', l2Append = [], digest = ''
 
 // ── CLI ─────────────────────────────────────────────────────────────
 
-// ── 做梦（triage）：把「新原文 + 缓冲 + 便利贴 + 随手记」备成一桌 ──────
+// ── 整理（triage）：把「新原文 + 缓冲 + 便利贴 + 随手记」备成一桌 ──────
 //
 // 与 dream() 的区别：dream 只看缓冲和 L0；triage 还会找出「已归档、但从没
 // 提炼过」的会话原文，并在 commit 时打台账——下次不再重复提炼同一批。
@@ -2138,8 +2138,8 @@ export function triage({ root, cfg = {}, maxPending = 8 } = {}) {
     due: base.due || st.pendingTotal > 0 || st.memo.length > 0,
     next: [
       '原文为 0 多半是还没归档：先跑 memory_admin（action: archive） 把新会话导成原文，再回来。',
-      '先看「未提炼原文」：这些会话已经归档，但从没进过 L2/L3，是做梦的主要原料。',
-      '再把缓冲、L0、手机随手记合在一起——做梦是把所有碎片整合成一份，不是只提炼缓冲。',
+      '先看「未提炼原文」：这些会话已经归档，但从没进过 L2/L3，是整理的主要原料。',
+      '再把缓冲、L0、手机随手记合在一起——整理是把所有碎片整合成一份，不是只提炼缓冲。',
       '该留的写成 L2 事实（一条一行）和 L3 记录（规则：出过什么事），别照抄原文。',
       '调 memory_triage_commit({ root, l3Summary, l2Append?, digest, sessions })；sessions 填这轮提炼过的原文文件名，下次就不会再翻出来。',
       'digest 必须原样带回，否则 commit 会拒绝（防止期间又写了新条目）。',
@@ -2209,7 +2209,7 @@ function cli(argv) {
         lines.push(`${l.title.padEnd(10)} ${String(l.bytes).padStart(7)} B / ${String(l.lines).padStart(3)} 行${l.budget ? `（预算 ${l.budget}）` : ''}${flag}`)
       }
       lines.push('', `缓冲：${s.buffer.lines} 条（阈值 ${s.buffer.limit}）`)
-      lines.push(`上次做梦：${s.dream.lastAt ?? '从未'}${s.dream.daysAgo !== null ? `（${s.dream.daysAgo} 天前）` : ''}${s.dream.due ? '  ⚠ 该做梦了' : ''}`)
+      lines.push(`上次整理：${s.dream.lastAt ?? '从未'}${s.dream.daysAgo !== null ? `（${s.dream.daysAgo} 天前）` : ''}${s.dream.due ? '  ⚠ 该整理了' : ''}`)
       lines.push(`原文：${s.raw.count} 个文件，${s.raw.bytes} 字节`)
       if (s.topics.length) lines.push(`主题：${s.topics.map((t) => t.title).join('、')}`)
       return out(lines.join('\n'))
@@ -2259,7 +2259,7 @@ function cli(argv) {
       if (json) return out(r)
       return out(
         [
-          `上次做梦：${r.lastAt ?? '从未'}${r.daysAgo !== null ? `（${r.daysAgo} 天前）` : ''}`,
+          `上次整理：${r.lastAt ?? '从未'}${r.daysAgo !== null ? `（${r.daysAgo} 天前）` : ''}`,
           `缓冲：${r.buffer.lines.length} 条（digest ${r.buffer.digest}）`,
           r.buffer.lines.length ? r.buffer.lines.map((l) => `  ${l}`).join('\n') : '  （空）',
           `L0：${r.l0.lines.length} 条`,
@@ -2286,7 +2286,7 @@ function cli(argv) {
         `L0：${r.l0.lines.length} 条`,
         `原文：${r.raw.total} 个，其中未提炼 ${r.raw.pending} 个`,
         `手机随手记：${r.memo.lines} 条`,
-        r.due ? '' : '（没到该做梦的时候，但可以手动做）',
+        r.due ? '' : '（没到该整理的时候，但可以手动做）',
         '',
         ...r.next.map((n) => `- ${n}`),
       ]
@@ -2298,7 +2298,7 @@ function cli(argv) {
       const keepL0 = hasFlag(args, 'keep-l0')
       const r = commit({ root, cfg, l3Summary: note === true ? '' : note || '', digest, keepL0 })
       if (json) return out(r)
-      return out(`已清场：${r.date}\n归档：${r.archived.join('、') || '无'}\n下次做梦：${r.nextDream}`)
+      return out(`已清场：${r.date}\n归档：${r.archived.join('、') || '无'}\n下次整理：${r.nextDream}`)
     }
     case 'topics': {
       const r = rebuildTopics({ root, cfg })
