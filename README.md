@@ -1,4 +1,4 @@
-# dsh-mem5
+# dsh-memora
 
 给 AI 加一套分层记忆：每轮只占几百 token 知道你是谁，剩下的存在磁盘上，用到再翻。
 
@@ -77,7 +77,7 @@
 
 在 DSH 任意会话里说：
 
-> 用 plugin_manager 的 install_bundle 装 `github:steve/dsh-mem5`
+> 用 plugin_manager 的 install_bundle 装 `github:him-steve/dsh-memora`
 
 底层就是 `pnpm add`，所以三种写法都认：`github:用户名/仓库`、`https://github.com/用户名/仓库`、本地绝对路径（本地建议加 `link:`）。装完重启 DSH。
 
@@ -88,7 +88,7 @@ DSH 的「插件」面板 → 添加 → 填仓库地址。
 **3. 命令行**
 
 ```bash
-dsh plugin --profile web add github:steve/dsh-mem5
+dsh plugin --profile web add github:him-steve/dsh-memora
 ```
 
 profile 名换成你自己的（桌面端一般是 `desktop`），这条命令会把参数转给该 profile 目录里的 pnpm。装完重启。
@@ -167,7 +167,7 @@ AGENTS.md               一段带版本号的记忆导航
 
 老工作区（升级上来的、没有 `.onboarding.json` 的）按「有旧对话」处理——历史确实还没进记忆。已经扫过的，跑一次 `memory_onboarding({ action: 'done' })` 就摘掉。
 
-**换机器/换用户**：`~/.dsh/.dsh-mem5.json` 记着「这台机器装过没有」。新机器第一次装、库里有旧对话才会摆扫描提示；同一个库里再新开工作区就不摆了。想强制重扫，`memory_onboarding({ action: 'reset' })`。
+**换机器/换用户**：`~/.dsh/.dsh-memora.json` 记着「这台机器装过没有」。新机器第一次装、库里有旧对话才会摆扫描提示；同一个库里再新开工作区就不摆了。想强制重扫，`memory_onboarding({ action: 'reset' })`。
 
 ## 做梦不用你记：它自己会催
 
@@ -264,11 +264,11 @@ node memory/scripts/mem.mjs commit  --root . --digest <dream 给的> --note "结
 挂上去（4 小时一次，自己改间隔）：
 
 ```
-schtasks /create /tn dsh-mem5-export /sc hourly /mo 4 ^
+schtasks /create /tn dsh-memora-export /sc hourly /mo 4 ^
   /tr "wscript.exe \"C:\你\的工作区\memory\scripts\tick.vbs\""
 ```
 
-卸载：`schtasks /delete /tn dsh-mem5-export /f`。
+卸载：`schtasks /delete /tn dsh-memora-export /f`。
 
 两个细节：
 
