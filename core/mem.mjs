@@ -23,6 +23,10 @@ import crypto from 'node:crypto'
 export const SCHEMA_VERSION = 1
 
 /** L1 每轮都进上下文，字节预算是硬上限（≈530 汉字 ≈ 500 token） */
+const LF_LINE = String.fromCharCode(10)
+
+export const AGENTS_BEGIN = '<!-- dsh-memory-layers:begin -->'
+export const AGENTS_END = '<!-- dsh-memory-layers:end -->'
 export const L1_LIMIT = 1800
 /** 缓冲到这个条数就该做梦 */
 export const BUFFER_LIMIT = 20
@@ -204,6 +208,86 @@ const L1_HASH_FILE = '.l1-hash'
  * 返回 { ok, issues: [{ level: 'error'|'warn', code, msg }] }
  * error = 记忆已失能，做梦工具会拒绝执行；warn = 能用但该修。
  */
+function norm(text) {
+  const CR = String.fromCharCode(13)
+  const LF = String.fromCharCode(10)
+  const SP = String.fromCharCode(32)
+  const TAB = String.fromCharCode(9)
+  let out = String(text == null ? '' : text).split(CR).join('')
+  out = out.split(LF).map(function (line) {
+    let i = line.length
+    while (i > 0 && (line.charAt(i - 1) === SP || line.charAt(i - 1) === TAB)) i -= 1
+    return line.slice(0, i)
+  }).join(LF)
+  return out.trim()
+}
+
+function stripComments(text) {
+  let rest = String(text == null ? '' : text)
+  let out = ''
+  for (;;) {
+    const a = rest.indexOf('<!--')
+    if (a < 0) {
+      out += rest
+      break
+    }
+    const b = rest.indexOf('-->', a)
+    if (b < 0) {
+      out += rest
+      break
+    }
+    out += rest.slice(0, a)
+    rest = rest.slice(b + 3)
+  }
+  return out
+}
+
+function agentsBlock(text) {
+  if (typeof text !== 'string') return null
+  const a = text.indexOf(AGENTS_BEGIN)
+  const b = text.indexOf(AGENTS_END)
+  if (a >= 0 && b > a) return text.slice(a + AGENTS_BEGIN.length, b).trim()
+  return null
+}
+
+/**
+ * 把 L1 同步进 AGENTS.md。模型只读 AGENTS.md，L1 是给人看的源文本。
+ * 没有 AGENTS.md → 建；有但我们没管过 → 追加一段（先备份）；
+ * 有 marker → 原位替换那一段，用户别的内容一个字不动。
+ */
+export function build({ root, cfg = {} } = {}) {
+  const dir = memDir(root, cfg)
+  const l1 = readIfExists(p(dir, FILES.l1))
+  if (l1 === null) throw new MemError('NO_L1', 'L1 还不存在，先 memory_init')
+  const head = AGENTS_BEGIN + LF_LINE + '<!-- 这一段由 memory_build 生成，内容来自 memory/L1_CORE_MEMORY.md；手改会被下次 build 覆盖 -->' + LF_LINE + LF_LINE
+  const block = head + norm(l1) + LF_LINE + LF_LINE + AGENTS_END
+  const file = path.join(requireRoot(root), 'AGENTS.md')
+  const cur = readIfExists(file)
+  let next
+  let action
+  if (cur === null) {
+    next = block + LF_LINE
+    action = 'created'
+  } else if (agentsBlock(cur) !== null) {
+    const a = cur.indexOf(AGENTS_BEGIN)
+    const b = cur.indexOf(AGENTS_END) + AGENTS_END.length
+    next = cur.slice(0, a) + block + cur.slice(b)
+    action = 'replaced'
+  } else if (cur.trimStart().indexOf('<!-- dsh-memory-layers') === 0) {
+    next = block + LF_LINE
+    action = 'replaced'
+  } else {
+    next = cur.trimEnd() + LF_LINE + LF_LINE + block + LF_LINE
+    action = 'appended'
+  }
+  if (norm(next) === norm(cur)) {
+    return { ok: true, action: 'unchanged', file, bytes: byteLen(block) }
+  }
+  if (cur !== null) saveSnapshot(dir, cur, 'AGENTS')
+  fs.writeFileSync(file, next, 'utf8')
+  return { ok: true, action, file, bytes: byteLen(block) }
+}
+
 export function checkHealth({ root, cfg = {} } = {}) {
   const dir = memDir(root, cfg)
   const issues = []
@@ -255,15 +339,23 @@ export function checkHealth({ root, cfg = {} } = {}) {
       code: 'AGENTS_NO_MARKER',
       msg: 'AGENTS.md 里记忆段被删了（marker dsh-memory-layers 不见了）',
     })
+  } else if (l1 !== null && agentsBlock(agents) !== null) {
+    if (norm(stripComments(agentsBlock(agents))) !== norm(l1)) {
+      issues.push({
+        level: 'warn',
+        code: 'AGENTS_STALE',
+        msg: 'AGENTS.md 里的规矩跟 L1 不一致——模型读的是 AGENTS.md，跑一次 memory_build 同步',
+      })
+    }
   }
 
   return { ok: !issues.some((i) => i.level === 'error'), issues }
 }
 
-function saveSnapshot(dir, text) {
+function saveSnapshot(dir, text, tag = 'L1') {
   const outDir = p(dir, DIRS.applied)
   fs.mkdirSync(outDir, { recursive: true })
-  const name = `L1-${stampId()}-${sha(text).slice(0, 12)}.md`
+  const name = `${tag}-${stampId()}-${sha(text).slice(0, 12)}.md`
   fs.writeFileSync(path.join(outDir, name), text, 'utf8')
   return `${DIRS.applied}/${name}`.replace(/\\/g, '/')
 }
@@ -555,18 +647,18 @@ export function init({ root, cfg = {} } = {}) {
 
   // AGENTS.md：工作区根
   const agentsFile = path.join(requireRoot(root), 'AGENTS.md')
-  const agentsSnippet = tpl(cfg, 'AGENTS_SNIPPET.md')
-  const marker = 'dsh-memory-layers'
   let agents = { action: 'none', file: agentsFile }
-
-  const cur = readIfExists(agentsFile)
-  if (cur === null) {
-    fs.writeFileSync(agentsFile, agentsSnippet, 'utf8')
-    agents = { action: 'created', file: agentsFile }
-  } else if (!cur.includes(marker)) {
-    agents = { action: 'needs-merge', file: agentsFile, snippet: agentsSnippet }
-  } else {
-    agents = { action: 'present', file: agentsFile }
+  try {
+    const curAgents = readIfExists(agentsFile)
+    const l1Text = readIfExists(p(dir, FILES.l1)) || ''
+    const blockNow = agentsBlock(curAgents)
+    if (curAgents !== null && blockNow !== null && norm(stripComments(blockNow)) !== norm(l1Text)) {
+      agents = { action: 'stale', file: agentsFile }
+    } else {
+      agents = build({ root, cfg })
+    }
+  } catch (e) {
+    agents = { action: 'error', file: agentsFile, message: String(e && e.message ? e.message : e) }
   }
 
   const fresh =

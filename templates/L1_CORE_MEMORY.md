@@ -6,7 +6,7 @@
 - 顺序：recall → 不够整读 L2 → 再 grep L3_RAW → 近两周看 L0。
 - 随口一条 `memory_append` 进缓冲；硬事实写 L2，有理由的历史写 L3。
 - 做梦：`memory_archive` → `memory_triage` → 归纳 → `memory_triage_commit`。听见「做下梦」、缓冲满 20、隔 7 天就跑。
-- 改本文件先问主人。
+- 改本文件先问主人；改完跑 memory_build 同步进 AGENTS.md（模型读的是 AGENTS.md，不是这里）。
 
 ## 该记什么
 

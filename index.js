@@ -109,10 +109,16 @@ const initTool = defineTool({
     if (r.skipped.length) out.push(`跳过：${r.skipped.join('、')}`)
     if (r.agents.action === 'created') {
       out.push(`AGENTS.md 已写入（${r.agents.file}），下个会话生效。`)
-    } else if (r.agents.action === 'needs-merge') {
-      out.push(`AGENTS.md 已存在但没提记忆。把下面这段并进去：\n\n${r.agents.snippet}`)
-    } else if (r.agents.action === 'present') {
-      out.push('AGENTS.md 已包含记忆段，没动它。')
+    } else if (r.agents.action === 'appended') {
+      out.push('AGENTS.md 原来就有，已把记忆段追加到末尾（别的内容一个字没动，旧版备份在 memory/applied/）。')
+    } else if (r.agents.action === 'replaced') {
+      out.push('AGENTS.md 里的记忆段已按 L1 重新生成，其余内容没动。')
+    } else if (r.agents.action === 'unchanged') {
+      out.push('AGENTS.md 里的记忆段跟 L1 一致，没动。')
+    } else if (r.agents.action === 'stale') {
+      out.push('AGENTS.md 里的记忆段跟 L1 已经不一样了（有人手改过）。没动它——要同步就跑 memory_build，要保留手改就继续手改。')
+    } else if (r.agents.action === 'error') {
+      out.push(`AGENTS.md 没写成：${r.agents.message}。手工把 memory/L1_CORE_MEMORY.md 贴进 AGENTS.md 也行。`)
     }
     if (r.next) out.push('', '---', r.next)
     out.push(
@@ -125,6 +131,29 @@ const initTool = defineTool({
       '说一句「导入我原来的记忆」，就调 memory_import 读一遍，按同样的规则分拣进去，别让他重讲一遍。',
     )
     return out.join('\n')
+  },
+})
+
+const buildTool = defineTool({
+  name: 'memory_build',
+  description:
+    '把 memory/L1_CORE_MEMORY.md 同步进工作区根的 AGENTS.md。模型每轮读的是 AGENTS.md，L1 只是给人看的源文本——改了 L1 或 status 报 AGENTS_STALE 就要跑这个。会先把旧 AGENTS.md 备份到 memory/applied/。',
+  parameters: {
+    root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
+  },
+  async execute(args, exec) {
+    const root = resolveRoot(args, exec)
+    if (!root) return fail(NO_ROOT)
+    const r = mem.build({ root })
+    const map = {
+      created: 'AGENTS.md 新建了',
+      appended: '已追加到 AGENTS.md 末尾（原文没动）',
+      replaced: '已替换 AGENTS.md 里的记忆段',
+      unchanged: '已经一致，没动',
+    }
+    return `${map[r.action] || r.action}
+${r.file}
+记忆段 ${r.bytes} 字节。`
   },
 })
 
@@ -506,7 +535,7 @@ export function apply(ctx, config = {}) {
     })
   }
 
-  const tools = [statusTool, initTool, appendTool, recallTool, triageTool, triageCommitTool, archiveTool, importTool, restoreTool]
+  const tools = [statusTool, initTool, buildTool, appendTool, recallTool, triageTool, triageCommitTool, archiveTool, importTool, restoreTool]
   for (const tool of tools) {
     ctx.effect(() => ctx.tools.register(tool))
   }
