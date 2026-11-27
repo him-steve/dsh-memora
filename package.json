@@ -1,5 +1,5 @@
 {
-  "name": "dsh-memory-five",
+  "name": "dsh-mem5",
   "version": "0.1.0",
   "description": "分层记忆：L1 常驻、L2 按需、L3 归档、原文兜底。文件是本体，插件只是壳。",
   "type": "module",
@@ -56,6 +56,6 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/steve/dsh-memory-five.git"
+    "url": "https://github.com/steve/dsh-mem5.git"
   }
 }

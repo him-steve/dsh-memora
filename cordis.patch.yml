@@ -4,7 +4,7 @@
 # 用户在 cordis.patch.yml 里按这个 id 改配置（比如换记忆目录名）。
 - insert:
     - id: memory-layers
-      name: 'dsh-memory-five'
+      name: 'dsh-mem5'
       config:
         # 记忆目录名，相对会话工作区。默认 memory。
         dir: memory

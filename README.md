@@ -1,4 +1,4 @@
-# dsh-memory-five
+# dsh-mem5
 
 给 AI 加一套分层记忆：每轮只占几百 token 知道你是谁，剩下的存在磁盘上，用到再翻。
 
@@ -58,7 +58,7 @@
 
 在 DSH 任意会话里说：
 
-> 用 plugin_manager 的 install_bundle 装 `github:steve/dsh-memory-five`
+> 用 plugin_manager 的 install_bundle 装 `github:steve/dsh-mem5`
 
 底层就是 `pnpm add`，所以三种写法都认：`github:用户名/仓库`、`https://github.com/用户名/仓库`、本地绝对路径（本地建议加 `link:`）。装完重启 DSH。
 
@@ -69,7 +69,7 @@ DSH 的「插件」面板 → 添加 → 填仓库地址。
 **3. 命令行**
 
 ```bash
-dsh plugin --profile web add github:steve/dsh-memory-five
+dsh plugin --profile web add github:steve/dsh-mem5
 ```
 
 profile 名换成你自己的（桌面端一般是 `desktop`），这条命令会把参数转给该 profile 目录里的 pnpm。装完重启。

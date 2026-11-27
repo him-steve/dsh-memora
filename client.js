@@ -13,7 +13,7 @@
 // [dsh-managed] 2026-11-27
 
 window.__ModuleLoader__.load({
-  id: 'dsh-memory-five',
+  id: 'dsh-mem5',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -453,7 +453,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      name: 'dsh-memory-five',
+      name: 'dsh-mem5',
       // remote 必须声明在模块级 inject 里，而且要字段级：只写 'remote' 不够，
       // 不写 'remote.workspaceFiles' 会在取属性时抛 without inject。
       inject: ['slots', 'remote', 'remote.workspaceFiles'],
