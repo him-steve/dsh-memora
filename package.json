@@ -5,6 +5,7 @@
     "make-plain": "node tools/make-plain.mjs"
   },
   "description": "分层记忆：L1 常驻、L2 按需、L3 归档、原文兜底。文件是本体，插件只是壳。",
+  "author": "巴鲁斯 (https://github.com/him-steve)",
   "type": "module",
   "license": "MIT",
   "keywords": [

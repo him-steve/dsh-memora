@@ -335,3 +335,5 @@ wscript //nologo "C:\你\的工作区\memory\scripts\tick.vbs"
 ## 许可
 
 MIT
+
+作者：巴鲁斯（GitHub [@him-steve](https://github.com/him-steve)）
