@@ -544,7 +544,7 @@ function dreamReminder(st) {
       DREAM_BEGIN,
       '## ⏰ 该做梦了',
       '',
-      '（' + (st.reasons || []).join('；') + '）',
+      '（缓冲攒够了，或者隔了几天没整理）',
       '',
       '**在回完用户这一句之后，问一句：**「要不要我顺手把这段整理进记忆？」',
       '他同意 → `memory_triage` → `memory_triage_commit`（`sessions` 填文件名），把缓冲和没提炼的原文归纳进 L2/L3。',
@@ -558,7 +558,7 @@ function dreamReminder(st) {
       DREAM_BEGIN,
       '## 💭 顺嘴提一句',
       '',
-      '（' + (st.hintReasons || []).join('；') + '）',
+      '（这段聊得有点长，或者隔了一阵）',
       '',
       '这轮谈完，顺嘴问一句「要不我把这些整理进记忆？」——**只问一次**，不催、不打断。',
       '他点头再做 `memory_triage` → `memory_triage_commit`；摇头就把这事放下。',
@@ -570,7 +570,7 @@ function dreamReminder(st) {
 
 function onboardingBanner(st, live) {
   const left = st && Number(st.remaining) > 0 ? st.remaining : live && Number(live.scanRemaining) > 0 ? live.scanRemaining : null
-  const leftLine = left ? `（台账显示还有 ${left} 个会话没扫）` : ''
+  const leftLine = left ? '（台账里还有没扫完的会话）' : ''
   const needScan = !(st && st.scanDone)
   const stepRows = ONBOARD_STEPS.map((s) => {
     const v = s.key === 'scan' ? (needScan ? 'pending' : 'skipped') : (st && st.steps && st.steps[s.key]) || 'pending'
