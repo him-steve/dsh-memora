@@ -317,6 +317,19 @@ function agentsBlock(text) {
   return null
 }
 
+/** 把所有记忆段剥掉，留下用户自己的内容。
+ *  文件里出现两段是可能的：早期版本追加过、或者用户自己复制过。build 只替换第一段会让第二段留下来。 */
+function stripAgentsBlocks(text) {
+  let out = String(text || '')
+  for (let guard = 0; guard < 20; guard++) {
+    const a = out.indexOf(AGENTS_BEGIN)
+    const b = out.indexOf(AGENTS_END)
+    if (a < 0 || b < a) break
+    out = out.slice(0, a) + out.slice(b + AGENTS_END.length)
+  }
+  return out
+}
+
 // ── 首启引导：全量扫描 ────────────────────────────────────────────────
 //
 // 装好插件的第一件事不是问用户叫什么，是把历史对话扫一遍——不扫，L2/L3
@@ -362,12 +375,23 @@ export function onboardingState({ root, cfg = {} } = {}) {
   const dir = memDir(root, cfg)
   const st = readOnboarding(dir)
   const done = !!(st && st.fullScan === 'done')
-  const steps = { ...defaultSteps(), ...((st && st.steps) || {}) }
+  // 老版本的状态文件没有 steps 字段：那是它在「首启已收尾」时代写的，别拿它反过来催人装一遍。
+  // 新版是 fullScan 收尾但安装没做完，steps 一定在，走下面的产物核对。
+  const legacyDone = done && !st.steps
+  const steps = legacyDone
+    ? { scan: 'done', backup: 'done', doctor: 'done', tick: 'done' }
+    : { ...defaultSteps(), ...((st && st.steps) || {}) }
   if (done) steps.scan = 'done'
   // 不光信状态文件：写着 done 但产物不在，就当没做（升级、手删、工作区被搬过都会这样）
-  if (steps.backup === 'done' && countBackups(dir) === 0) steps.backup = 'pending'
-  if (steps.doctor === 'done' && !exists(p(dir, FILES.l2))) steps.doctor = 'pending'
-  if (steps.tick === 'done' && !exists(path.join(p(dir, DIRS.scripts), 'tick.cmd'))) steps.tick = 'pending'
+  // 老版本状态文件除外——那会儿根本没有快照和定时脚本这两个功能，拿今天的标准回头判它没做，就是冤枉人。
+  if (!legacyDone) {
+    if (steps.backup === 'done' && countBackups(dir) === 0) steps.backup = 'pending'
+    // 反过来也一样：写着 pending，但快照确实在（旧版本没记 steps），就别再催一遍
+    if (steps.backup === 'pending' && countBackups(dir) > 0) steps.backup = 'done'
+    if (steps.doctor === 'done' && !exists(p(dir, FILES.l2))) steps.doctor = 'pending'
+    if (steps.tick === 'done' && !exists(path.join(p(dir, DIRS.scripts), 'tick.cmd'))) steps.tick = 'pending'
+    if (steps.tick === 'pending' && exists(path.join(p(dir, DIRS.scripts), 'tick.cmd'))) steps.tick = 'done'
+  }
   const pendingSteps = ONBOARD_STEPS.filter((s) => s.key !== 'scan' && steps[s.key] !== 'done' && steps[s.key] !== 'skipped').map((s) => s.key)
   return { pending: !done || pendingSteps.length > 0, ...(st || {}), steps, pendingSteps, scanDone: done, scanNeeded: !st || st.scanNeeded !== false }
 }
@@ -678,9 +702,9 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null, allowA
     next = block + LF_LINE
     action = 'created'
   } else if (agentsBlock(cur) !== null) {
-    const a = cur.indexOf(AGENTS_BEGIN)
-    const b = cur.indexOf(AGENTS_END) + AGENTS_END.length
-    next = cur.slice(0, a) + block + cur.slice(b)
+    // 替换记忆段。先把所有段剥掉（历史上出现过两段并存的文件），再放一段回去。
+    const rest = stripAgentsBlocks(cur).trimEnd()
+    next = rest ? rest + LF_LINE + LF_LINE + block + LF_LINE : block + LF_LINE
     action = 'replaced'
   } else if (cur.trimStart().indexOf('<!-- dsh-memory-layers') === 0) {
     next = block + LF_LINE
