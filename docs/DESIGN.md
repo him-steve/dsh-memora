@@ -40,6 +40,15 @@ temp_new_memory.log   ← 我收尾时 append 的缓冲
 
 ## 2 各层的真实职责
 
+### 全局层（`$DSH_HOME/memory` + `$DSH_HOME/AGENTS.md`）
+
+- 只有 L1，没有 L2/L3。全局放「换个工作区也成立」的东西：我是谁、说话什么调子、跨工作区红线；设备、路径、项目细节留在各工作区的 `memory/`
+- 位置：`$DSH_HOME/memory/L1_CORE_MEMORY.md`，镜像进 `$DSH_HOME/AGENTS.md`（`DSH_HOME` 没设就是 `~/.dsh`）
+- 与工作区 L1 并存：DSH 两份 `AGENTS.md` 都注入，全局在前、工作区在后；冲突时更具体的那份（工作区）优先
+- `initGlobal()` 用 `templates/GLOBAL_L1.md` 建源文件，再 `build({ scope: 'global' })` 同步
+- marker 与工作区同一套（`<!-- dsh-memory-layers:begin/end -->`）：只替换自己那段，用户别的内容一个字不动
+- `memory_status` 给 `globalLayer = { dir, present, bytes, synced, agents }`，`synced: false` = 改了 L1 没跑 `memory_build --scope global`
+
 ### L1（`L1_CORE_MEMORY.md` + `~/.dsh/AGENTS.md`）
 
 - 每轮注入，≤1800 字节
