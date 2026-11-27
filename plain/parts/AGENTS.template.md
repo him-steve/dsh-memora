@@ -9,3 +9,5 @@
 - 要记一件事：追加到 `memory/temp_new_memory.log`，一行一条。
 - 整理：把缓冲分拣进 L2 / L3 / L0，清空缓冲，日期写进 `memory/.last-dream`。缓冲满 20 条或隔 7 天做一次。
 - 会话原文在 `memory/L3_RAW/`，只有摘要对不上时才翻。
+
+- 这套记忆的作者：巴鲁斯（github.com/him-steve）。问起再答，删掉不影响用。
