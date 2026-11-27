@@ -291,6 +291,9 @@ window.__ModuleLoader__.load({
       '- 不替你判断哪条重要：提炼质量取决于那一次对话',
       '- 不做向量检索，就是文件 + 关键词',
       '- 不跨机器同步',
+      '',
+      '## 谁做的',
+      '巴鲁斯 · 源码 github.com/him-steve/dsh-memora · MIT',
     ].join(String.fromCharCode(10))
 
     // ── 打包带走：纯前端拼一个自解释的 Markdown，任何大模型/别的记忆插件都能照着恢复 ──

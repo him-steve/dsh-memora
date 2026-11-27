@@ -7,12 +7,12 @@
 ## 三步装上
 
 1. 把 `memory/` 整个目录放到工作区根。
-2. 把 `AGENTS.template.md` 那段粘进你工具的「每次对话都会带上」的位置（对照表见下）。
+2. 把 `AGENTS.sample.md` 改名成你工具的规则文件（DSH/Cursor 用 `AGENTS.md`），放到工作区根；或者只把那几行粘进它的系统提示。
 3. 让 AI 先读 `memory/L1_CORE_MEMORY.md`。
 
 | 工具 | 放哪 |
 | --- | --- |
-| DSH | 工作区根的 `AGENTS.md`（把 `AGENTS.template.md` 改名即可） |
+| DSH | 把 `AGENTS.sample.md` 改名成工作区根的 `AGENTS.md` |
 | Cursor / Cline / Windsurf | `CLAUDE.md`、`.cursorrules` 或项目规则 |
 | Claude 桌面 / ChatGPT 项目 | 项目说明或自定义指令，粘同一段 |
 | 其他 | 任何每轮都会注入的位置 |
@@ -53,4 +53,4 @@
 
 ## 许可
 
-MIT。
+MIT。作者：巴鲁斯（github.com/him-steve）。
