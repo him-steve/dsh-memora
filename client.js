@@ -76,8 +76,11 @@ window.__ModuleLoader__.load({
         const pg = await wf.read(sid, file, { offset: 1, limit: 800 }, undefined);
         const pgv = pg && pg.ok ? pg.value : null;
         if (!stv || !pgv) {
-          runtime.probe.error =
+          const msg =
             (st && st.error && st.error.message) || (pg && pg.error && pg.error.message) || 'unknown';
+          // 「文件还没建」是正常状态（工作区还没初始化记忆），不是故障——
+          // 真故障（通道坏了、权限不对）才写进 诊断，否则面板会拿一句 no entry 吓人。
+          if (!/no entry|ENOENT|not found|不存在/i.test(String(msg))) runtime.probe.error = msg;
         }
         return {
           bytes: stv && typeof stv.bytes === 'number' ? stv.bytes : null,
@@ -298,6 +301,7 @@ window.__ModuleLoader__.load({
           return () => { alive = false; };
         }
 
+        runtime.probe.error = ''; // 每次重读都重新判，别让上一次的旧错误赖着不走
         Promise.all([
           Promise.all(LAYERS.map((l) => readOne(wf, sid, l.file).then((r) => ({ ...l, ...r })))),
           readOne(wf, sid, 'memory/temp_new_memory.log'),
@@ -389,6 +393,30 @@ window.__ModuleLoader__.load({
       const curMeta = curIsL1
         ? (l1 && typeof l1.bytes === 'number' ? l1.bytes : '—') + ' / ' + L1_LIMIT + ' B'
         : curLines + ' 行';
+
+      // 四个文件一个都没有 = 这个工作区还没建记忆。给引导卡，别摊一排空卡片 + 一句 no entry。
+      const notInit = rows.length > 0 && rows.every((r) => r.missing);
+      const emptyCard = h(
+        'div',
+        {
+          style: {
+            flex: '1 1 0', minHeight: 0, display: 'flex', flexDirection: 'column',
+            alignItems: 'center', justifyContent: 'center', gap: 12, padding: '28px 24px',
+            border: '1px dashed ' + C.line, borderRadius: 16, background: C.bg, textAlign: 'center',
+          },
+        },
+        h('div', { style: { fontSize: 15.5, fontWeight: 700, color: C.fg } }, '这个工作区还没有记忆'),
+        h(
+          'div',
+          { style: { fontSize: 12.5, color: C.fg2, lineHeight: 1.85, maxWidth: 470 } },
+          'memory/ 目录还没建。跟它说一句「初始化记忆」，它会在当前工作区建好 L1/L2/L3、缓冲、同义词钩子和 AGENTS.md 的记忆段——之后每轮对话都会自动带上 L1。',
+        ),
+        h(
+          'div',
+          { style: { fontSize: 11.5, color: C.fg3, lineHeight: 1.8 } },
+          '已经有别处的记忆？说「导入我原来的记忆」。',
+        ),
+      );
 
       const bigCard = h(
         'div',
@@ -551,7 +579,15 @@ window.__ModuleLoader__.load({
       );
 
       if (manual) return h('div', { style: shell }, h('style', null, CSS), header, manualCard);
-      return h('div', { style: shell }, h('style', null, CSS), header, onbBar, bigCard, minorGrid, footer);
+      return h(
+        'div',
+        { style: shell },
+        h('style', null, CSS),
+        header,
+        onbBar,
+        notInit ? emptyCard : [bigCard, minorGrid],
+        footer,
+      );
     }
 
     return {

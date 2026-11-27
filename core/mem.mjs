@@ -535,6 +535,11 @@ export function build({ root, cfg = {}, scope = 'workspace', live = null } = {})
     '；手改会被下次 build 覆盖 -->' +
     LF_LINE +
     LF_LINE
+  // 老工作区（插件升级前建的 memory/）没有状态文件——补一份 pending，
+  // 让它也走一次首启全量扫描，否则 L2/L3 永远是空的。
+  if (!global && !readOnboarding(dir)) {
+    writeOnboarding(dir, { fullScan: 'pending', startedAt: new Date().toISOString(), doneAt: null, remaining: null, steps: defaultSteps() })
+  }
   const onb = global ? null : onboardingState({ root, cfg })
   const banner = onb && onb.pending ? ONBOARD_BEGIN + LF_LINE + onboardingBanner(onb, live) + LF_LINE + ONBOARD_END + LF_LINE + LF_LINE : ''
   const block = head + banner + norm(l1) + LF_LINE + LF_LINE + AGENTS_END
