@@ -1,0 +1,1185 @@
+#!/usr/bin/env node
+/**
+ * mem.mjs — 分层记忆的单一真相源
+ *
+ * 这个文件同时是：
+ *   1. CLI：`node memory/scripts/mem.mjs status|init|append|recall|dream|commit`
+ *   2. 模块：插件 index.js 里 `import { status, init, ... } from './core/mem.mjs'`
+ *
+ * 设计约束（三轮评审后定稿，见 docs/DESIGN.md）：
+ *   - 零第三方依赖，只用 node 内置模块
+ *   - root 必须显式给（CLI 是 --root，模块是参数），绝不 fallback 到 process.cwd()
+ *   - 5 层写死，没有 layers.json
+ *   - 所有函数返回纯数据 { ok, ... } 或抛 MemError，不 console.log
+ *   - 幂等：空文件 != 不存在（用 readIfExists 的 null 语义区分）
+ */
+
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+
+// ── 常量 ────────────────────────────────────────────────────────────
+
+export const SCHEMA_VERSION = 1
+
+/** L1 每轮都进上下文，字节预算是硬上限（≈530 汉字 ≈ 500 token） */
+export const L1_LIMIT = 1800
+/** 缓冲到这个条数就该做梦 */
+export const BUFFER_LIMIT = 20
+/** 距上次做梦超过这么多天就该做梦 */
+export const DREAM_EVERY_DAYS = 7
+
+export const FILES = {
+  l0: 'L0_RECENT.md',
+  l1: 'L1_CORE_MEMORY.md',
+  l2: 'L2_KNOWLEDGE.md',
+  l3: 'L3_ARCHIVE_MEMORY.md',
+  buffer: 'temp_new_memory.log',
+  topics: 'TOPICS.md',
+  dream: '.last-dream',
+  gitignore: '.gitignore',
+  script: path.join('scripts', 'mem.mjs'),
+}
+
+const DIRS = {
+  raw: 'L3_RAW',
+  applied: 'applied',
+  topics: 'topics',
+  scripts: 'scripts',
+  memo: 'memo',
+}
+
+export const LAYERS = ['l0', 'l1', 'l2', 'l3']
+
+/** 层的元信息，给 status 和提示语用 */
+export const LAYER_META = {
+  l0: { title: 'L0 便利贴', desc: '当天要用的，不进检索' },
+  l1: { title: 'L1 常驻', desc: '每轮必读', budget: L1_LIMIT },
+  l2: { title: 'L2 知识', desc: '按需读，不注入' },
+  l3: { title: 'L3 归档', desc: '提炼库，grep 用' },
+}
+
+// ── 错误 ────────────────────────────────────────────────────────────
+
+export class MemError extends Error {
+  constructor(code, message) {
+    super(message)
+    this.code = code
+  }
+}
+
+const NO_ROOT =
+  '无法确定工作区：这个工具必须由会话调用，或显式传 root（绝对路径）。未写入任何文件。'
+
+export function requireRoot(root) {
+  if (typeof root !== 'string' || !root.trim()) throw new MemError('NO_ROOT', NO_ROOT)
+  if (!path.isAbsolute(root)) {
+    throw new MemError('BAD_ROOT', `root 必须是绝对路径，收到的是：${root}`)
+  }
+  return root
+}
+
+/** 给 index.js 用的绝对路径判断，免得它再 import node:path */
+export const isAbsolute = (p) => typeof p === 'string' && path.isAbsolute(p)
+
+// ── 路径 ────────────────────────────────────────────────────────────
+
+/** 记忆目录：<root>/<cfg.dir || 'memory'> */
+export function memDir(root, cfg = {}) {
+  const name = typeof cfg?.dir === 'string' && cfg.dir.trim() ? cfg.dir.trim() : 'memory'
+  return path.join(requireRoot(root), name)
+}
+
+function p(memdir, rel) {
+  return path.join(memdir, rel)
+}
+
+/** 读文本；不存在返回 null，存在但为空返回 ''。这是幂等的关键。 */
+export function readIfExists(file) {
+  try {
+    return fs.readFileSync(file, 'utf8')
+  } catch (e) {
+    if (e.code === 'ENOENT') return null
+    throw e
+  }
+}
+
+function exists(file) {
+  try {
+    fs.statSync(file)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 按行拆分，兼容 CRLF，保留空行 */
+export function splitLines(text) {
+  return String(text || '').split(/\r?\n/)
+}
+
+/** 字节数（中文 1 字 3 字节，这是硬事实；token 数算不准所以不用） */
+export function byteLen(text) {
+  return Buffer.byteLength(String(text || ''), 'utf8')
+}
+
+function sha(text) {
+  return crypto.createHash('sha256').update(String(text || ''), 'utf8').digest('hex').slice(0, 12)
+}
+
+function stamp(date = new Date()) {
+  const z = (n) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${z(date.getMonth() + 1)}-${z(date.getDate())}`
+}
+
+function stampId(date = new Date()) {
+  const z = (n) => String(n).padStart(2, '0')
+  return `${stamp(date)}-${z(date.getHours())}${z(date.getMinutes())}`
+}
+
+function nowLine(date = new Date()) {
+  const z = (n) => String(n).padStart(2, '0')
+  return `${stamp(date)} ${z(date.getHours())}:${z(date.getMinutes())}`
+}
+
+// ── 模板 ────────────────────────────────────────────────────────────
+
+/**
+ * 模板目录解析顺序：
+ *   1. cfg.templates（显式）
+ *   2. 本文件同级的 ../templates（插件包内）
+ *   3. 内置兜底（保证插件包被裁剪时也能 init）
+ */
+function templatePath(cfg, name) {
+  const candidates = []
+  if (typeof cfg?.templates === 'string' && cfg.templates.trim()) {
+    candidates.push(path.join(cfg.templates.trim(), name))
+  }
+  candidates.push(path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', 'templates', name))
+  for (const c of candidates) {
+    const t = readIfExists(c)
+    if (t !== null) return t
+  }
+  return null
+}
+
+const FALLBACK = {
+  'L0_RECENT.md':
+    '# L0 便利贴\n\n> 当天要办的事、临时的数。一周内用得上，过期就该内化或丢掉。\n> 不进检索，不参与 recall。\n\n## 近期\n',
+  'L1_CORE_MEMORY.md':
+    '# L1 常驻规矩\n\n> 每轮都花钱。只放两样：不遵守会出事故的规矩 + 记忆怎么用。\n\n## 记忆怎么用\n\n- 你每轮只看到本文件，它不是全部记忆。\n- 要动设备、磁盘、端口、路径、凭据：给命令之前先 `memory_recall` 查，查不到就说不确定。\n- 近两周的事看 `L0_RECENT.md`。\n- 随手记用 `memory_append`。\n- 攒到 20 条或满一周，做一次梦：`memory_dream` → 归纳进 L2/L3 → `memory_dream_commit` 清场。\n\n## 身份与语气\n\n- 结论先行，短，不哄。\n\n## 硬边界\n\n- 删数据、装软件、花钱、开公网、动私人文件：先说影响，等点头。\n',
+  'L2_KNOWLEDGE.md':
+    '# L2 热知识\n\n> 按需整读，不注入。一条一行，讲清「是什么 + 在哪 + 什么时候有效」。\n\n## 一、饲主档案\n\n## 二、设备与环境\n\n## 三、地址与入口\n\n## 四、常用命令\n\n## 五、项目状态\n',
+  'L3_ARCHIVE_MEMORY.md':
+    '# L3 档案\n\n> 不常驻，按关键词检索。写法：结论 + 理由 + 时间。理由最值钱。\n\n## 格式\n\n```\n## YYYY-MM-DD 主题\n- 结论：……\n- 理由：……\n- 后果：……\n```\n',
+  'TOPICS.md':
+    '# 主题索引\n\n> 本文件由 `mem.mjs` 自动生成，不要手改。\n> 内容来自 `memory/topics/*.md` 的文件名与首行标题。\n',
+  'AGENTS_SNIPPET.md':
+    '<!-- dsh-memory-layers v1 -->\n\n## 记忆\n\n本工作区的长期记忆在 `memory/`，分五层：\n\n- `memory/L1_CORE_MEMORY.md` 是每轮都读的规矩，你的 `AGENTS.md` 已镜像它。\n- 涉及**具体设备、地址、路径、凭据、旧决定**：先查再答，查不到就说不确定。\n- 查法：`node memory/scripts/mem.mjs recall "关键词"`（或对话里用 `memory_recall`）。\n- 要记一件事：`memory_append`。攒到 20 条或满一周做一次梦：`memory_dream` → `memory_dream_commit`。\n- 原文在 `memory/L3_RAW/`，只有摘要对不上时才去翻。\n',
+  '.gitignore': '# 默认不把记忆纳入版本控制。要私有备份，删掉下面几行。\n*\n!.gitignore\n',
+}
+
+function tpl(cfg, name) {
+  const fromDisk = templatePath(cfg, name)
+  return fromDisk !== null ? fromDisk : FALLBACK[name] ?? ''
+}
+
+// ── status ──────────────────────────────────────────────────────────
+
+// ── 铁律：核心结构不许被改坏 ─────────────────────────────────────────
+//
+// 用户是自己的老板，想改 L1 就改——但这几样东西一没了，整套记忆就失能：
+// 没有「记忆怎么用」= 模型不知道去查；没有硬边界 = 什么都敢干。
+// 所以代码兜底：status 报红、做梦拒绝执行、每次变化留一份历史版本。
+
+const L1_REQUIRED = [
+  { key: '## 记忆怎么用', why: '模型靠这一节知道该去查记忆、怎么记、怎么做梦' },
+  { key: '## 硬边界', why: '这一节没了，删数据/花钱/开公网就没人拦了' },
+]
+
+const L1_HASH_FILE = '.l1-hash'
+
+/**
+ * 检查记忆结构是否还完整。
+ * 返回 { ok, issues: [{ level: 'error'|'warn', code, msg }] }
+ * error = 记忆已失能，做梦工具会拒绝执行；warn = 能用但该修。
+ */
+export function checkHealth({ root, cfg = {} } = {}) {
+  const dir = memDir(root, cfg)
+  const issues = []
+
+  for (const id of ['l0', 'l1', 'l2', 'l3']) {
+    if (!exists(p(dir, FILES[id]))) {
+      issues.push({ level: 'error', code: 'MISSING', msg: `${FILES[id]} 不在了` })
+    }
+  }
+
+  const l1 = readIfExists(p(dir, FILES.l1))
+  if (l1 === null) {
+    issues.push({ level: 'error', code: 'NO_L1', msg: 'L1 不在了，每轮上下文没有记忆入口' })
+  } else {
+    for (const req of L1_REQUIRED) {
+      if (!l1.includes(req.key)) {
+        issues.push({
+          level: 'error',
+          code: 'L1_SECTION_MISSING',
+          msg: `L1 缺「${req.key.replace(/^##\s+/, '')}」这一节——${req.why}`,
+        })
+      }
+    }
+    const b = byteLen(l1)
+    if (b > L1_LIMIT) {
+      issues.push({
+        level: 'warn',
+        code: 'L1_OVER',
+        msg: `L1 ${b} 字节，超预算 ${L1_LIMIT}，每轮都在多花钱`,
+      })
+    }
+  }
+
+  let agents = null
+  try {
+    agents = readIfExists(path.join(requireRoot(root), 'AGENTS.md'))
+  } catch {
+    agents = null
+  }
+  if (agents === null) {
+    issues.push({
+      level: 'warn',
+      code: 'NO_AGENTS',
+      msg: '工作区没有 AGENTS.md，新会话不会自动知道有这个记忆系统',
+    })
+  } else if (!agents.includes('dsh-memory-layers')) {
+    issues.push({
+      level: 'warn',
+      code: 'AGENTS_NO_MARKER',
+      msg: 'AGENTS.md 里记忆段被删了（marker dsh-memory-layers 不见了）',
+    })
+  }
+
+  return { ok: !issues.some((i) => i.level === 'error'), issues }
+}
+
+function saveSnapshot(dir, text) {
+  const outDir = p(dir, DIRS.applied)
+  fs.mkdirSync(outDir, { recursive: true })
+  const name = `L1-${stampId()}-${sha(text).slice(0, 12)}.md`
+  fs.writeFileSync(path.join(outDir, name), text, 'utf8')
+  return `${DIRS.applied}/${name}`.replace(/\\/g, '/')
+}
+
+/**
+ * L1 一变就留一份历史版本到 applied/L1-<时间>-<哈希>.md。
+ * 用户改坏了能翻回去，不用靠记性。
+ */
+export function snapshotL1({ root, cfg = {} } = {}) {
+  const dir = memDir(root, cfg)
+  const l1 = readIfExists(p(dir, FILES.l1))
+  if (l1 === null) return { changed: false }
+  const hash = sha(l1).slice(0, 12)
+  const markFile = p(dir, L1_HASH_FILE)
+  const prev = readIfExists(markFile)
+  if (prev !== null && prev.trim() === hash) return { changed: false }
+  const file = saveSnapshot(dir, l1)
+  fs.writeFileSync(markFile, hash, 'utf8')
+  return { changed: true, file }
+}
+
+/** 从文本里抠出一个 `## 标题` 到下一个 `## ` 之间的整段 */
+function extractSection(text, heading) {
+  const lines = splitLines(text)
+  const start = lines.findIndex((l) => l.trim() === heading)
+  if (start < 0) return ''
+  let end = lines.length
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^##\s+/.test(lines[i])) {
+      end = i
+      break
+    }
+  }
+  return lines.slice(start, end).join('\n').replace(/\s*$/, '')
+}
+
+/**
+ * 把被改乱的 L1 修回来。三档：
+ *   repair（默认）——只把缺失的骨架节从模板补回来，你写的一个不动
+ *   reset        ——整份换回出厂模板（旧的先存一份到 applied/）
+ *   from         ——从 applied/ 里某个历史版本整份恢复
+ */
+export function restore({ root, cfg = {}, mode = 'repair', from = '' } = {}) {
+  const dir = memDir(root, cfg)
+  const l1File = p(dir, FILES.l1)
+  const tplL1 = tpl(cfg, 'L1_CORE_MEMORY.md')
+
+  if (from) {
+    const src = isAbsolute(from) ? from : path.join(dir, from)
+    const text = readIfExists(src)
+    if (text === null) throw new MemError('NO_SNAPSHOT', `找不到这个历史版本：${from}`)
+    const cur = readIfExists(l1File)
+    const backup = cur === null ? null : saveSnapshot(dir, cur)
+    fs.writeFileSync(l1File, text, 'utf8')
+    return { ok: true, mode: 'from', from, bytes: byteLen(text), backup }
+  }
+
+  if (mode === 'reset') {
+    const cur = readIfExists(l1File)
+    const backup = cur === null ? null : saveSnapshot(dir, cur)
+    fs.writeFileSync(l1File, tplL1, 'utf8')
+    return { ok: true, mode: 'reset', bytes: byteLen(tplL1), backup }
+  }
+
+  const cur = readIfExists(l1File)
+  if (cur === null) {
+    throw new MemError('NO_L1', 'L1 文件不在了。用 mode:"reset" 整份重建。')
+  }
+  const added = []
+  let next = cur
+  const tplHeads = splitLines(tplL1)
+    .filter((l) => /^##\s+/.test(l))
+    .map((l) => l.trim())
+  for (const req of L1_REQUIRED) {
+    if (next.includes(req.key)) continue
+    const sec = extractSection(tplL1, req.key)
+    if (!sec) continue
+    // 尽量插回原位：拼到模板里它后面那一节之前；找不到锚点就追加到末尾
+    const i = tplHeads.indexOf(req.key)
+    const after = i >= 0 && i + 1 < tplHeads.length ? tplHeads[i + 1] : null
+    if (after) {
+      const at = next.indexOf(`\n${after}`)
+      if (at >= 0) {
+        next = `${next.slice(0, at + 1)}${sec}\n\n${next.slice(at + 1)}`
+        added.push(req.key.replace(/^##\s+/, ''))
+        continue
+      }
+    }
+    next = `${next.replace(/\s*$/, '')}\n\n${sec}\n`
+    added.push(req.key.replace(/^##\s+/, ''))
+  }
+  if (!added.length) {
+    return { ok: true, mode: 'repair', added: [], note: '骨架节都在，没动。' }
+  }
+  const backup = saveSnapshot(dir, cur)
+  fs.writeFileSync(l1File, next, 'utf8')
+  fs.writeFileSync(p(dir, L1_HASH_FILE), sha(next).slice(0, 12), 'utf8')
+  return { ok: true, mode: 'repair', added, bytes: byteLen(next), backup }
+}
+
+export function status({ root, cfg = {} } = {}) {
+  const dir = memDir(root, cfg)
+
+  const layers = LAYERS.map((id) => {
+    const file = p(dir, FILES[id])
+    const text = readIfExists(file)
+    const bytes = text === null ? 0 : byteLen(text)
+    const lines = text === null ? 0 : splitLines(text).length
+    const budget = LAYER_META[id].budget ?? null
+    return {
+      id,
+      file: FILES[id],
+      title: LAYER_META[id].title,
+      desc: LAYER_META[id].desc,
+      exists: text !== null,
+      bytes,
+      lines,
+      budget,
+      over: budget !== null && bytes > budget,
+    }
+  })
+
+  const bufferText = readIfExists(p(dir, FILES.buffer)) ?? ''
+  const bufferLines = splitLines(bufferText).filter((l) => l.trim()).length
+
+  const lastDream = readIfExists(p(dir, FILES.dream))
+  let dream = { lastAt: null, daysAgo: null, due: true }
+  if (lastDream && lastDream.trim()) {
+    const at = lastDream.trim()
+    const then = new Date(`${at}T00:00:00`)
+    if (!Number.isNaN(then.getTime())) {
+      const days = Math.floor((Date.now() - then.getTime()) / 86400000)
+      dream = { lastAt: at, daysAgo: days, due: days >= DREAM_EVERY_DAYS || bufferLines >= BUFFER_LIMIT }
+    }
+  } else if (bufferLines >= BUFFER_LIMIT) {
+    dream = { lastAt: null, daysAgo: null, due: true }
+  }
+
+  const topics = listTopics(dir)
+  const raw = listRaw(dir)
+  const health = checkHealth({ root, cfg })
+  const l1Snap = snapshotL1({ root, cfg })
+
+  return {
+    ok: true,
+    dir,
+    exists: exists(dir),
+    layers,
+    health,
+    ...(l1Snap.changed ? { l1Snapshot: l1Snap.file } : {}),
+    buffer: { lines: bufferLines, bytes: byteLen(bufferText), limit: BUFFER_LIMIT },
+    dream,
+    topics,
+    raw: { count: raw.length, bytes: raw.reduce((n, f) => n + (fs.statSync(path.join(dir, DIRS.raw, f)).size || 0), 0) },
+    totalBytes: layers.reduce((n, l) => n + l.bytes, 0),
+  }
+}
+
+function listTopics(dir) {
+  const tdir = p(dir, DIRS.topics)
+  let names = []
+  try {
+    names = fs.readdirSync(tdir).filter((f) => f.endsWith('.md')).sort()
+  } catch {
+    return []
+  }
+  return names.map((name) => {
+    const text = readIfExists(path.join(tdir, name)) ?? ''
+    const h1 = splitLines(text).find((l) => /^#\s+/.test(l))
+    return {
+      file: path.join(DIRS.topics, name).replace(/\\/g, '/'),
+      title: h1 ? h1.replace(/^#\s+/, '').trim() : name.replace(/\.md$/, ''),
+      bytes: byteLen(text),
+    }
+  })
+}
+
+function listRaw(dir) {
+  try {
+    return fs.readdirSync(p(dir, DIRS.raw)).filter((f) => !f.startsWith('.')).sort()
+  } catch {
+    return []
+  }
+}
+
+// ── topics TOC（自动生成） ──────────────────────────────────────────
+
+export function rebuildTopics({ root, cfg = {} } = {}) {
+  const dir = memDir(root, cfg)
+  const topics = listTopics(dir)
+  const head = readIfExists(p(dir, FILES.topics)) ?? tpl(cfg, 'TOPICS.md')
+  // 保留用户可能写的头部，只替换生成区
+  const marker = '<!-- generated -->'
+  const idx = head.indexOf(marker)
+  const headPart = idx >= 0 ? head.slice(0, idx + marker.length) : `${head}\n${marker}`
+  const body =
+    topics.length === 0
+      ? '\n\n（暂无主题文件。把长内容放 `memory/topics/<主题>.md`，这里会自动列出来。）\n'
+      : `\n\n` +
+        topics.map((t) => `- [${t.title}](${t.file}) — ${t.bytes} 字节`).join('\n') +
+        '\n'
+  const out = `${headPart}${body}`
+  fs.writeFileSync(p(dir, FILES.topics), out, 'utf8')
+  return { ok: true, count: topics.length, file: p(dir, FILES.topics) }
+}
+
+// ── init ────────────────────────────────────────────────────────────
+
+const FRESH_NEXT = [
+  '这个人的记忆是全新的（L2 里一条事实都没有）。别急着写文件，先一次问完三件事：',
+  '',
+  '1. 你希望我怎么称呼你？',
+  '2. 有没有绝对不能做的事？（我该守的硬边界）',
+  '3. 你常用的设备、地址、入口有哪些？',
+  '',
+  '问完按分层写：',
+  '- 称呼、说话风格、身份 → L2「饲主档案」；其中「绝对不能做」写进 L1「硬边界」，一条一行。',
+  '- 设备型号、IP、路径、账号入口 → L2「设备与环境」「地址与入口」。',
+  '- 有理由的历史决定 → L3（结论/理由/后果）。',
+  '- 一次别问超过三条，问完就先干活，剩下的以后随聊随记。',
+  '',
+  '写 L1 前把字节数算一下（预算 1800 字节），超了就往 L2 挪。',
+  '如果工作区里已经有 AGENTS.md / CLAUDE.md 这类旧记忆，先用 memory_import 读一遍再分拣，不要重复问主人。',
+].join('\n')
+
+// L2 里真正的事实条目数（排除说明、标题、占位、示例）
+function countL2Facts(text) {
+  if (!text) return 0
+  return splitLines(text).filter((l) => {
+    const t = l.trim()
+    if (!t.startsWith('- ')) return false
+    if (t.startsWith('- （') || t.startsWith('- (')) return false
+    if (t.includes('[示例')) return false
+    return true
+  }).length
+}
+
+// L3 里有没有「## YYYY-MM-DD 主题」段
+function hasL3Entries(text) {
+  if (!text) return false
+  return splitLines(text).some((l) => /^##\s+\d{4}-\d{2}-\d{2}/.test(l.trim()))
+}
+
+export function init({ root, cfg = {} } = {}) {
+  const dir = memDir(root, cfg)
+  const created = []
+  const skipped = []
+
+  fs.mkdirSync(dir, { recursive: true })
+  for (const d of [DIRS.raw, DIRS.applied, DIRS.topics, DIRS.scripts]) {
+    fs.mkdirSync(p(dir, d), { recursive: true })
+  }
+
+  // 四层 + 缓冲 + .gitignore：不存在才写，0 字节也不覆盖
+  const files = [
+    [FILES.l0, 'L0_RECENT.md'],
+    [FILES.l1, 'L1_CORE_MEMORY.md'],
+    [FILES.l2, 'L2_KNOWLEDGE.md'],
+    [FILES.l3, 'L3_ARCHIVE_MEMORY.md'],
+    [FILES.buffer, null],
+    [FILES.gitignore, '.gitignore'],
+    [FILES.topics, 'TOPICS.md'],
+  ]
+  for (const [name, tplName] of files) {
+    const file = p(dir, name)
+    if (exists(file)) {
+      skipped.push(name)
+      continue
+    }
+    const content = tplName === null ? '' : tpl(cfg, tplName)
+    fs.writeFileSync(file, content, 'utf8')
+    created.push(name)
+  }
+
+  // scripts/mem.mjs：把自身复制进去，保证 memory/ 能脱离插件独立运行
+  const scriptFile = p(dir, FILES.script)
+  if (!exists(scriptFile)) {
+    const self = readIfExists(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
+    if (self !== null) {
+      fs.writeFileSync(scriptFile, self, 'utf8')
+      created.push(FILES.script.replace(/\\/g, '/'))
+    }
+  } else {
+    skipped.push(FILES.script.replace(/\\/g, '/'))
+  }
+
+  // TOPICS 生成
+  rebuildTopics({ root, cfg })
+
+  // AGENTS.md：工作区根
+  const agentsFile = path.join(requireRoot(root), 'AGENTS.md')
+  const agentsSnippet = tpl(cfg, 'AGENTS_SNIPPET.md')
+  const marker = 'dsh-memory-layers'
+  let agents = { action: 'none', file: agentsFile }
+
+  const cur = readIfExists(agentsFile)
+  if (cur === null) {
+    fs.writeFileSync(agentsFile, agentsSnippet, 'utf8')
+    agents = { action: 'created', file: agentsFile }
+  } else if (!cur.includes(marker)) {
+    agents = { action: 'needs-merge', file: agentsFile, snippet: agentsSnippet }
+  } else {
+    agents = { action: 'present', file: agentsFile }
+  }
+
+  const fresh =
+    countL2Facts(readIfExists(p(dir, FILES.l2)) ?? '') === 0 &&
+    !hasL3Entries(readIfExists(p(dir, FILES.l3)) ?? '')
+
+  return {
+    ok: true,
+    dir,
+    created,
+    skipped,
+    agents,
+    fresh,
+    ...(fresh ? { next: FRESH_NEXT } : {}),
+  }
+}
+
+// ── append ──────────────────────────────────────────────────────────
+
+/**
+ * layer：
+ *   buffer（默认）→ temp_new_memory.log 一行
+ *   l2 / l3 → 直接追加到对应层的末尾
+ *   l0 → 追加到 L0 的「## 近期」节
+ *   l1 → 拒绝（每轮花钱，必须人点头）
+ */
+export function append({ root, cfg = {}, text, layer = 'buffer', tag = '' } = {}) {
+  const dir = memDir(root, cfg)
+  const body = String(text || '').trim()
+  if (!body) throw new MemError('EMPTY', '要记的内容是空的。')
+
+  const line = `- [${nowLine()}]${tag ? ` ${tag}` : ''} ${body}`
+
+  if (layer === 'l1') {
+    throw new MemError(
+      'L1_REFUSED',
+      'L1 每轮都进上下文，写它要花真金白银，插件不替你决定。要改：直接编辑 memory/L1_CORE_MEMORY.md，再按需同步到 AGENTS.md。',
+    )
+  }
+
+  if (layer === 'buffer') {
+    fs.mkdirSync(dir, { recursive: true })
+    fs.appendFileSync(p(dir, FILES.buffer), `${line}\n`, 'utf8')
+    const n = splitLines(readIfExists(p(dir, FILES.buffer)) ?? '').filter((l) => l.trim()).length
+    return { ok: true, layer: 'buffer', target: FILES.buffer, lines: n, due: n >= BUFFER_LIMIT }
+  }
+
+  if (layer === 'l2' || layer === 'l3') {
+    const file = p(dir, FILES[layer])
+    const cur = readIfExists(file)
+    if (cur === null) throw new MemError('NO_LAYER', `${FILES[layer]} 不存在。先跑 init，或把它建出来。`)
+    fs.writeFileSync(file, `${cur.replace(/\s*$/, '')}\n${line}\n`, 'utf8')
+    return { ok: true, layer, target: FILES[layer], bytes: byteLen(readIfExists(file) ?? '') }
+  }
+
+  if (layer === 'l0') {
+    const file = p(dir, FILES.l0)
+    let cur = readIfExists(file)
+    if (cur === null) throw new MemError('NO_LAYER', `${FILES.l0} 不存在。先跑 init。`)
+    // 插到「## 近期」节末尾（下一个 ## 之前）
+    const lines = splitLines(cur)
+    let start = lines.findIndex((l) => /^##\s+近期/.test(l))
+    if (start < 0) {
+      cur = `${cur.replace(/\s*$/, '')}\n\n## 近期\n${line}\n`
+    } else {
+      let end = lines.length
+      for (let i = start + 1; i < lines.length; i++) {
+        if (/^##\s+/.test(lines[i])) { end = i; break }
+      }
+      const head = lines.slice(0, end).join('\n').replace(/\s*$/, '')
+      const tail = lines.slice(end).join('\n')
+      cur = `${head}\n${line}\n${tail ? `\n${tail}` : ''}`
+    }
+    fs.writeFileSync(file, cur, 'utf8')
+    return { ok: true, layer: 'l0', target: FILES.l0, bytes: byteLen(cur) }
+  }
+
+  throw new MemError('BAD_LAYER', `layer 只能是 buffer / l0 / l2 / l3，收到：${layer}`)
+}
+
+// ── recall ──────────────────────────────────────────────────────────
+
+/**
+ * 搜 L2 + L3 + topics 的正文。默认不碰 L3_RAW（那是原文，量大且少用）。
+ * 返回 { hits: [{ file, line, text }], scanned: [...], topics: [...] }
+ */
+export function recall({ root, cfg = {}, query = '', limit = 40, includeRaw = false } = {}) {
+  const dir = memDir(root, cfg)
+  const q = String(query || '').trim()
+  if (!q) throw new MemError('EMPTY_QUERY', '要给一个关键词。')
+
+  const targets = [FILES.l2, FILES.l3]
+  for (const t of listTopics(dir)) targets.push(t.file)
+
+  let rawFiles = []
+  if (includeRaw) {
+    rawFiles = listRaw(dir).map((f) => path.join(DIRS.raw, f).replace(/\\/g, '/'))
+    targets.push(...rawFiles)
+  }
+
+  // 中文没有空格分词，模型常常把整句丢进来（「我那台打印机 IP 是多少来着」）。
+  // 只做整串 includes 会一条都命不中，所以：切词 → 中文再补 2-gram → 打分排序。
+  const STOP = new Set([
+    '的', '了', '吗', '呢', '啊', '是', '在', '有', '我', '你', '他', '那', '这', '个', '和', '与',
+    '多少', '什么', '怎么', '来着', '一下', '那个', '这个', '请问', '帮我',
+  ])
+  const needle = q.toLowerCase()
+  const terms = []
+  for (const raw of q.split(/[\s,，、;；:：?？!！。.()（）"'“”]+/)) {
+    const t = raw.trim().toLowerCase()
+    if (!t || STOP.has(t)) continue
+    if (!terms.includes(t)) terms.push(t)
+  }
+  if (!terms.length) terms.push(needle)
+
+  // 长中文词补 2-gram：我那台打印机 → 我那/那台/台打/打印/印机
+  const probes = new Set(terms)
+  for (const t of terms) {
+    if (!/[\u4e00-\u9fa5]/.test(t) || t.length <= 2) continue
+    for (let i = 0; i + 2 <= t.length; i++) probes.add(t.slice(i, i + 2))
+  }
+  const probeList = [...probes]
+
+  const hits = []
+  const scanned = []
+
+  for (const rel of targets) {
+    const file = p(dir, rel)
+    const text = readIfExists(file)
+    if (text === null) continue
+    scanned.push(rel)
+    const lines = splitLines(text)
+    for (let i = 0; i < lines.length; i++) {
+      const low = lines[i].toLowerCase()
+      // 跳过模板里的 `>` 说明行和 `## ` 标题，避免把使用说明当成记忆命中
+      if (low.startsWith('>') || low.startsWith('## ')) continue
+      if (low.includes('……') || low.includes('（为什么')) continue
+      let score = 0
+      for (const t of probeList) {
+        if (t && low.includes(t)) score += Math.min(t.length, 4)
+      }
+      if (!score) continue
+      if (low.includes(needle)) score += 20
+      hits.push({ file: rel, line: i + 1, text: lines[i].trim(), score })
+    }
+  }
+
+  hits.sort((a, b) => b.score - a.score)
+  const finalHits = hits.slice(0, limit).map(({ score, ...h }) => h)
+  const topics = finalHits.length === 0 ? listTopics(dir).map((t) => ({ title: t.title, file: t.file })) : []
+
+  return {
+    ok: true,
+    query: q,
+    terms,
+    probes: probeList.length,
+    hits: finalHits,
+    scanned,
+    topics,
+    truncated: hits.length > limit,
+  }
+}
+
+// ── import：把用户已有的记忆读进来 ───────────────────────────────────
+
+const IMPORT_CANDIDATES = [
+  'AGENTS.md',
+  'AGENTS.local.md',
+  'CLAUDE.md',
+  'CLAUDE.local.md',
+  '.cursorrules',
+  '.clinerules',
+  '.windsurfrules',
+  'README.md',
+  'NOTES.md',
+  'docs/NOTES.md',
+]
+
+// memory/ 自己生成的产物不参与导入，否则会把刚初始化的空模板当成「已有记忆」
+const IMPORT_SKIP_DIRS = new Set(['node_modules', '.git', 'memory', 'dist', 'build', '.dsh', '.idea'])
+
+/**
+ * 扫出工作区里「可能装着旧记忆」的文件，只读回预览，不做判断、不写任何东西。
+ * 判断留给模型：哪条是常驻规矩、哪条是具体事实、哪条只是历史细节。
+ */
+export function scanImport({ root, cfg = {}, extraPaths = [], maxFiles = 20, previewLines = 30 } = {}) {
+  requireRoot(root)
+  const found = []
+
+  const add = (abs, rel) => {
+    if (found.length >= maxFiles) return
+    let st
+    try {
+      st = fs.statSync(abs)
+    } catch {
+      return
+    }
+    if (!st.isFile() || st.size === 0 || st.size > 2 * 1024 * 1024) return
+    const text = readIfExists(abs)
+    if (text === null || !text.trim()) return
+    if (found.some((f) => f.path === rel)) return
+    const lines = splitLines(text)
+    found.push({
+      path: rel,
+      bytes: byteLen(text),
+      lines: lines.length,
+      preview: lines.slice(0, previewLines).join('\n'),
+      truncated: lines.length > previewLines,
+    })
+  }
+
+  for (const raw of Array.isArray(extraPaths) ? extraPaths : []) {
+    if (typeof raw !== 'string' || !raw.trim()) continue
+    const abs = path.isAbsolute(raw) ? raw : path.join(root, raw)
+    add(abs, path.relative(root, abs).replace(/\\/g, '/'))
+  }
+
+  for (const rel of IMPORT_CANDIDATES) {
+    if (found.length >= maxFiles) break
+    add(path.join(root, rel), rel)
+  }
+
+  let entries = []
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true })
+  } catch {
+    entries = []
+  }
+  for (const e of entries) {
+    if (found.length >= maxFiles) break
+    if (e.isDirectory()) {
+      if (IMPORT_SKIP_DIRS.has(e.name)) continue
+      if (e.name !== 'docs' && e.name !== 'notes') continue
+      let inner = []
+      try {
+        inner = fs.readdirSync(path.join(root, e.name))
+      } catch {
+        continue
+      }
+      for (const f of inner) {
+        if (found.length >= maxFiles) break
+        if (/\.(md|txt)$/i.test(f)) add(path.join(root, e.name, f), `${e.name}/${f}`)
+      }
+      continue
+    }
+    if (/\.(md|txt)$/i.test(e.name) && !IMPORT_CANDIDATES.includes(e.name)) {
+      add(path.join(root, e.name), e.name)
+    }
+  }
+
+  return { ok: true, count: found.length, files: found }
+}
+
+// ── dream ───────────────────────────────────────────────────────────
+
+export function dream({ root, cfg = {} } = {}) {
+  const dir = memDir(root, cfg)
+  const bufferText = readIfExists(p(dir, FILES.buffer)) ?? ''
+  const bufferLines = splitLines(bufferText).filter((l) => l.trim())
+  const digest = sha(bufferText)
+
+  const l0Text = readIfExists(p(dir, FILES.l0)) ?? ''
+  const l0Lines = splitLines(l0Text).filter((l) => /^-\s+/.test(l.trim()))
+
+  const lastAt = (readIfExists(p(dir, FILES.dream)) ?? '').trim() || null
+  let daysAgo = null
+  if (lastAt) {
+    const then = new Date(`${lastAt}T00:00:00`)
+    if (!Number.isNaN(then.getTime())) daysAgo = Math.floor((Date.now() - then.getTime()) / 86400000)
+  }
+
+  // 上次做梦之后新增的 L3_RAW 文件
+  const rawFiles = listRaw(dir)
+
+  return {
+    ok: true,
+    dir,
+    lastAt,
+    daysAgo,
+    due: daysAgo === null || daysAgo >= DREAM_EVERY_DAYS || bufferLines.length >= BUFFER_LIMIT,
+    buffer: { lines: bufferLines, digest, text: bufferText },
+    l0: { lines: l0Lines, fileLines: splitLines(l0Text).length, bytes: byteLen(l0Text), text: l0Text },
+    raw: rawFiles,
+    next: [
+      '把这些条目归纳成 L2 事实（一条一行）和 L3 记录（结论+理由+时间）。',
+      '调 memory_dream_commit({ root, l3Summary, l2Append?, digest })。',
+      'digest 必须原样带回，否则 commit 会拒绝（防止期间又写了新条目）。',
+    ],
+  }
+}
+
+/**
+ * commit：写 L3、追加 L2、归档 L0/buffer、写 .last-dream
+ *
+ * 并发保护：digest 与当前缓冲不一致就拒绝，让调用方重新 dream。
+ * 宁可多一轮，也不静默丢掉期间新写的内容。
+ */
+export function commit({ root, cfg = {}, l3Summary = '', l2Append = [], digest = '', keepL0 = false } = {}) {
+  const dir = memDir(root, cfg)
+
+  // 铁律：核心结构被改坏时拒绝做梦——否则会把内容写进一个已经失能的记忆里
+  const health = checkHealth({ root, cfg })
+  if (!health.ok) {
+    const errs = health.issues.filter((i) => i.level === 'error').map((i) => `- ${i.msg}`)
+    throw new MemError(
+      'MEMORY_BROKEN',
+      `记忆核心文件被改坏了，先修再做梦：\n${errs.join('\n')}\n（模板在插件的 templates/ 下，抄回去即可）`,
+    )
+  }
+
+  const bufferFile = p(dir, FILES.buffer)
+  const bufferText = readIfExists(bufferFile) ?? ''
+  const nowDigest = sha(bufferText)
+
+  if (!digest) {
+    throw new MemError('NO_DIGEST', '必须带 dream 返回的 digest，用来确认缓冲没在这一轮里变过。')
+  }
+  if (digest !== nowDigest) {
+    throw new MemError(
+      'BUFFER_CHANGED',
+      `缓冲在 dream 之后变了（dream 时 ${digest}，现在 ${nowDigest}）。重新跑一次 memory_dream，再 commit。`,
+    )
+  }
+
+  const id = stampId()
+  const archived = []
+
+  // 1. 写 L3
+  const l3File = p(dir, FILES.l3)
+  let l3 = readIfExists(l3File)
+  if (l3 === null) throw new MemError('NO_LAYER', `${FILES.l3} 不存在。先跑 init。`)
+  const summary = String(l3Summary || '').trim()
+  const section = summary
+    ? `\n## ${stamp()} 做梦整理\n${summary}\n`
+    : `\n## ${stamp()} 做梦整理\n（本轮无新内容，仅清场）\n`
+  fs.writeFileSync(l3File, `${l3.replace(/\s*$/, '')}\n${section}`, 'utf8')
+
+  // 2. 追加 L2（只在已存在的 ## 节末尾追加行）
+  const l2Result = []
+  if (Array.isArray(l2Append) && l2Append.length) {
+    const l2File = p(dir, FILES.l2)
+    let l2 = readIfExists(l2File)
+    if (l2 === null) throw new MemError('NO_LAYER', `${FILES.l2} 不存在。先跑 init。`)
+    for (const item of l2Append) {
+      const sec = String(item?.section || '').trim()
+      const lines = (Array.isArray(item?.lines) ? item.lines : [item?.lines]).filter((x) => typeof x === 'string' && x.trim())
+      if (!sec || !lines.length) continue
+      const all = splitLines(l2)
+      const start = all.findIndex((l) => l.startsWith('## ') && l.slice(3).trim() === sec.replace(/^##\s+/, '').trim())
+      if (start < 0) {
+        l2Result.push({ section: sec, added: 0, error: '节不存在（不支持自动新建节）' })
+        continue
+      }
+      let end = all.length
+      for (let i = start + 1; i < all.length; i++) {
+        if (/^##\s+/.test(all[i])) { end = i; break }
+      }
+      const head = all.slice(0, end)
+      while (head.length > start + 1 && head[head.length - 1].trim() === '') head.pop()
+      const tail = all.slice(end)
+      const added = lines.map((l) => (l.startsWith('- ') ? l : `- ${l}`))
+      const merged = [...head, ...added, '', ...tail].join('\n')
+      fs.writeFileSync(l2File, merged.replace(/\n{3,}/g, '\n\n'), 'utf8')
+      l2 = merged
+      l2Result.push({ section: sec, added: added.length })
+    }
+  }
+
+  // 3. 归档缓冲（先存后清，原文不丢）
+  const appliedDir = p(dir, DIRS.applied)
+  fs.mkdirSync(appliedDir, { recursive: true })
+  if (splitLines(bufferText).some((l) => l.trim())) {
+    const dest = path.join(appliedDir, `${id}-buffer.log`)
+    fs.writeFileSync(dest, bufferText, 'utf8')
+    archived.push(dest)
+  }
+  fs.writeFileSync(bufferFile, '', 'utf8')
+
+  // 4. 归档 L0 并重置
+  if (!keepL0) {
+    const l0File = p(dir, FILES.l0)
+    const l0Text = readIfExists(l0File) ?? ''
+    if (splitLines(l0Text).some((l) => /^-\s+/.test(l.trim()))) {
+      const dest = path.join(appliedDir, `${id}-L0_RECENT.md`)
+      fs.writeFileSync(dest, l0Text, 'utf8')
+      archived.push(dest)
+    }
+    const shell = (tpl(cfg, 'L0_RECENT.md') || '# L0 便利贴\n\n## 近期\n').replace(/\s*$/, '\n')
+    fs.writeFileSync(l0File, shell, 'utf8')
+  }
+
+  // 5. 记账
+  fs.writeFileSync(p(dir, FILES.dream), `${stamp()}\n`, 'utf8')
+  rebuildTopics({ root, cfg })
+
+  return {
+    ok: true,
+    date: stamp(),
+    l3Section: section.trim().split('\n')[0],
+    l2: l2Result,
+    archived,
+    bufferCleared: true,
+    l0Reset: !keepL0,
+    nextDream: stamp(new Date(Date.now() + DREAM_EVERY_DAYS * 86400000)),
+  }
+}
+
+// ── CLI ─────────────────────────────────────────────────────────────
+
+// ── 做梦（triage）：把「新原文 + 缓冲 + 便利贴 + 随手记」备成一桌 ──────
+//
+// 与 dream() 的区别：dream 只看缓冲和 L0；triage 还会找出「已归档、但从没
+// 提炼过」的会话原文，并在 commit 时打台账——下次不再重复提炼同一批。
+
+export const TRIAGE_LEDGER = '.triage-ledger.json'
+
+export function loadTriageLedger(dir) {
+  const t = readIfExists(path.join(dir, TRIAGE_LEDGER))
+  if (!t) return { sessions: {}, lastTriage: null }
+  try {
+    const j = JSON.parse(t)
+    return { sessions: j.sessions || {}, lastTriage: j.lastTriage || null }
+  } catch {
+    return { sessions: {}, lastTriage: null }
+  }
+}
+
+export function saveTriageLedger(dir, led) {
+  fs.writeFileSync(path.join(dir, TRIAGE_LEDGER), `${JSON.stringify(led, null, 2)}\n`, 'utf8')
+}
+
+/** 2026-10-29-eb6abf73.md → eb6abf73；认不出就退回整个文件名 */
+function rawKey(name) {
+  const m = String(name).match(/([0-9a-f]{6,})/i)
+  return m ? m[1] : String(name)
+}
+
+export function triageState({ root, cfg = {}, maxPending = 8 } = {}) {
+  const dir = memDir(root, cfg)
+  const led = loadTriageLedger(dir)
+  const rawAll = listRaw(dir)
+  const allPending = []
+  for (const f of rawAll) {
+    if (led.sessions[rawKey(f)]) continue
+    const t = readIfExists(path.join(dir, DIRS.raw, f)) ?? ''
+    allPending.push({ file: f, bytes: byteLen(t), lines: splitLines(t).length })
+  }
+  // 文件名以日期开头，倒序就是最新的在前；一次只看前几篇，否则模型会被 100 篇压垮
+  allPending.sort((a, b) => (a.file < b.file ? 1 : -1))
+  const pending = allPending.slice(0, Math.max(1, maxPending))
+  const memoText = readIfExists(path.join(dir, 'memo', 'inbox.log')) ?? ''
+  const memo = splitLines(memoText).filter((l) => l.trim())
+  return { dir, led, rawAll, pending, pendingTotal: allPending.length, memo }
+}
+
+export function triage({ root, cfg = {}, maxPending = 8 } = {}) {
+  const base = dream({ root, cfg })
+  const st = triageState({ root, cfg, maxPending })
+  return {
+    ...base,
+    raw: { total: st.rawAll.length, pending: st.pending, pendingTotal: st.pendingTotal },
+    memo: { lines: st.memo },
+    ledger: { done: Object.keys(st.led.sessions).length, lastTriage: st.led.lastTriage },
+    due: base.due || st.pendingTotal > 0 || st.memo.length > 0,
+    next: [
+      '原文为 0 多半是还没归档：先跑 memory_archive 把新会话导成原文，再回来。',
+      '先看「未提炼原文」：这些会话已经归档，但从没进过 L2/L3，是做梦的主要原料。',
+      '再把缓冲、L0、手机随手记合在一起——做梦是把所有碎片整合成一份，不是只提炼缓冲。',
+      '该留的写成 L2 事实（一条一行）和 L3 记录（规则：出过什么事），别照抄原文。',
+      '调 memory_triage_commit({ root, l3Summary, l2Append?, digest, sessions })；sessions 填这轮提炼过的原文文件名，下次就不会再翻出来。',
+      'digest 必须原样带回，否则 commit 会拒绝（防止期间又写了新条目）。',
+    ],
+  }
+}
+
+export function triageCommit({ root, cfg = {}, l3Summary = '', l2Append = [], digest = '', keepL0 = false, sessions = [] } = {}) {
+  const out = commit({ root, cfg, l3Summary, l2Append, digest, keepL0 })
+  const st = triageState({ root, cfg })
+  const now = new Date().toISOString()
+  for (const s of sessions) st.led.sessions[rawKey(s)] = { marked_at: now }
+  st.led.lastTriage = now
+  saveTriageLedger(st.dir, st.led)
+  return { ...out, triaged: sessions.length }
+}
+
+function takeFlag(argv, name, alias) {
+  const i = argv.findIndex((a) => a === `--${name}` || (alias && a === `-${alias}`))
+  if (i < 0) return null
+  const v = argv[i + 1]
+  if (v === undefined || v.startsWith('--')) return true
+  argv.splice(i, 2)
+  return v
+}
+
+function hasFlag(argv, name, alias) {
+  const i = argv.findIndex((a) => a === `--${name}` || (alias && a === `-${alias}`))
+  if (i < 0) return false
+  argv.splice(i, 1)
+  return true
+}
+
+function cli(argv) {
+  const args = [...argv]
+  const root = takeFlag(args, 'root', 'r')
+  const dir = takeFlag(args, 'dir')
+  const json = hasFlag(args, 'json')
+  const cmd = args.shift() || 'status'
+
+  if (!root) throw new MemError('NO_ROOT', 'CLI 必须带 --root <绝对路径>（或 -r）。' + NO_ROOT)
+  const cfg = {}
+  if (dir && dir !== true) cfg.dir = dir
+
+  const out = (v) => {
+    if (json) return console.log(JSON.stringify(v, null, 2))
+    return console.log(v)
+  }
+
+  switch (cmd) {
+    case 'status': {
+      const s = status({ root, cfg })
+      if (json) return out(s)
+      const lines = [`记忆目录：${s.dir}`, '']
+      for (const l of s.layers) {
+        const flag = l.over ? '  ⚠ 超出预算' : ''
+        lines.push(`${l.title.padEnd(10)} ${String(l.bytes).padStart(7)} B / ${String(l.lines).padStart(3)} 行${l.budget ? `（预算 ${l.budget}）` : ''}${flag}`)
+      }
+      lines.push('', `缓冲：${s.buffer.lines} 条（阈值 ${s.buffer.limit}）`)
+      lines.push(`上次做梦：${s.dream.lastAt ?? '从未'}${s.dream.daysAgo !== null ? `（${s.dream.daysAgo} 天前）` : ''}${s.dream.due ? '  ⚠ 该做梦了' : ''}`)
+      lines.push(`原文：${s.raw.count} 个文件，${s.raw.bytes} 字节`)
+      if (s.topics.length) lines.push(`主题：${s.topics.map((t) => t.title).join('、')}`)
+      return out(lines.join('\n'))
+    }
+    case 'init': {
+      const r = init({ root, cfg })
+      if (json) return out(r)
+      return out(
+        [
+          `已初始化：${r.dir}`,
+          r.created.length ? `新建：${r.created.join('、')}` : '新建：无（都已存在）',
+          r.skipped.length ? `跳过：${r.skipped.join('、')}` : '',
+          r.agents.action === 'created'
+            ? `AGENTS.md 已写入（${r.agents.file}），下次开会话即生效。`
+            : r.agents.action === 'needs-merge'
+              ? `AGENTS.md 已存在但没提记忆。把下面这段并进去：\n\n${r.agents.snippet}`
+              : r.agents.action === 'present'
+                ? 'AGENTS.md 已包含记忆段，不动。'
+                : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      )
+    }
+    case 'append': {
+      const text = args.join(' ').trim()
+      const layer = (takeFlag(args, 'layer', 'l') || 'buffer').toString()
+      const r = append({ root, cfg, text, layer })
+      if (json) return out(r)
+      return out(`已记入 ${r.layer}：${r.target}${r.lines !== undefined ? `（现 ${r.lines} 条）` : ''}`)
+    }
+    case 'recall': {
+      const query = args.join(' ').trim()
+      const includeRaw = hasFlag(args, 'raw')
+      const r = recall({ root, cfg, query, includeRaw })
+      if (json) return out(r)
+      if (!r.hits.length) {
+        return out(
+          `没命中「${r.query}」。` +
+            (r.topics.length ? `\n可查的主题：${r.topics.map((t) => t.title).join('、')}` : '\n（也没有主题文件）'),
+        )
+      }
+      return out(r.hits.map((h) => `${h.file}:${h.line}  ${h.text}`).join('\n'))
+    }
+    case 'dream': {
+      const r = dream({ root, cfg })
+      if (json) return out(r)
+      return out(
+        [
+          `上次做梦：${r.lastAt ?? '从未'}${r.daysAgo !== null ? `（${r.daysAgo} 天前）` : ''}`,
+          `缓冲：${r.buffer.lines.length} 条（digest ${r.buffer.digest}）`,
+          r.buffer.lines.length ? r.buffer.lines.map((l) => `  ${l}`).join('\n') : '  （空）',
+          `L0：${r.l0.lines.length} 条`,
+          `原文：${r.raw.length} 个文件`,
+          '',
+          ...r.next.map((n) => `- ${n}`),
+        ].join('\n'),
+      )
+    }
+    case 'commit': {
+      const note = takeFlag(args, 'note', 'n')
+      const digest = takeFlag(args, 'digest', 'd')
+      const keepL0 = hasFlag(args, 'keep-l0')
+      const r = commit({ root, cfg, l3Summary: note === true ? '' : note || '', digest, keepL0 })
+      if (json) return out(r)
+      return out(`已清场：${r.date}\n归档：${r.archived.join('、') || '无'}\n下次做梦：${r.nextDream}`)
+    }
+    case 'topics': {
+      const r = rebuildTopics({ root, cfg })
+      return out(`已重建 ${path.basename(r.file)}，${r.count} 个主题。`)
+    }
+    default:
+      throw new MemError('BAD_CMD', `未知命令：${cmd}（可用：status init append recall dream commit topics）`)
+  }
+}
+
+// 只有直接跑这个文件才走 CLI
+const invokedDirectly =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
+
+if (invokedDirectly) {
+  try {
+    cli(process.argv.slice(2))
+  } catch (e) {
+    console.error(`错误：${e.message}`)
+    process.exit(e.code === 'NO_ROOT' ? 2 : 1)
+  }
+}

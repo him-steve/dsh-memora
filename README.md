@@ -1,0 +1,139 @@
+# dsh-memory-layers
+
+给 AI 加一套分层记忆：每轮只占几百 token 知道你是谁，剩下的存在磁盘上，用到再翻。
+
+文件是本体，插件只是壳。插件坏了、DSH 升级了、你换了别的客户端，`memory/` 里的东西都还在。
+
+## 为什么有这个东西
+
+我用 DSH 久了，最烦两件事：换个会话它就不记得我；为了让它记得，我得把一堆背景每轮重发一遍。
+
+后来我把自己的分层记忆整理成了这个插件。实测数据：
+
+- 记忆库总共约 13.9 万字节（≈4.6 万 token）
+- 每轮真正进上下文的只有 670 字节（≈220 token）
+- 剩下的 99.5% 躺在磁盘上
+
+省 token 只是结果。真正的做法是**按「读的代价」分层，不按「重要性」分层**——因为每轮都读的东西，多一个字都是长期成本。
+
+## 分层
+
+| 层 | 文件 | 什么时候读 | 预算 |
+|---|---|---|---|
+| L1 常驻 | `memory/L1_CORE_MEMORY.md` | 每轮（镜像进 `AGENTS.md`） | ≤1800 字节（约 600 token） |
+| L2 知识 | `memory/L2_KNOWLEDGE.md` | 话题落到具体事实 | 不注入 |
+| L3 归档 | `memory/L3_ARCHIVE_MEMORY.md` | 按关键词检索 | 不注入 |
+| L3_RAW 原文 | `memory/L3_RAW/` | 摘要对不上时 | 永不删 |
+| L0 便利贴 | `memory/L0_RECENT.md` | 问「前几天那事」 | 不进检索 |
+
+判断一条东西进哪层，只问一句：**不遵守会出事故吗？**
+
+- 会 → L1。它每轮都在花钱，所以必须人点头才能改
+- 不会，但要精确 → L2
+- 是决策、理由、踩过的坑 → L3
+- 是原始材料 → L3_RAW
+- 是最近两周的琐事 → L0
+
+## 装
+
+三种方式挑一个。注意 `plugin_manager` 是 AI 的工具名，不是终端命令，别往 shell 里敲。
+
+**1. 界面里加（最省事）**
+
+DSH 的「插件」面板 → 添加 → 填仓库地址或本地目录。
+
+**2. 对话里让 AI 装**
+
+把仓库拷到本机，然后说：
+
+> 用 plugin_manager 的 install_bundle 安装 `D:\path\to\dsh-memory-layers`
+
+**3. 命令行（仅 Web profile）**
+
+```bash
+dsh plugin --profile web add "link:D:/path/to/dsh-memory-layers"
+```
+
+`dsh plugin` 会把参数转发给该 profile 目录里的 pnpm，本质是 `pnpm add`，本地目录用 `link:` 最稳。装完要重启。
+
+> 这条我没实测过，写文档时用的是第 2 种。桌面端建议直接用第 1 种。
+
+装完对 AI 说一句「初始化记忆」，它会跑 `memory_init`，并在你的工作区建出：
+
+```
+memory/
+  L0_RECENT.md          便利贴
+  L1_CORE_MEMORY.md     常驻规矩（预算 1800 字节）
+  L2_KNOWLEDGE.md       热知识
+  L3_ARCHIVE_MEMORY.md  归档
+  L3_RAW/               原文
+  applied/              每次做梦的归档
+  topics/               长内容主题文件，正文可搜
+  TOPICS.md             自动生成的主题索引
+  temp_new_memory.log   缓冲
+  scripts/mem.mjs       命令行工具（插件失效时靠它）
+  .gitignore            默认整目录不进 Git
+AGENTS.md               一段带版本号的记忆导航
+```
+
+如果你机器上已经有 `AGENTS.md`、`CLAUDE.md`、`.cursorrules` 这类旧笔记，`memory_import` 能读进来，按分层分拣，不用重新交代一遍。
+
+如果是全新记忆，`memory_init` 会顺带给你一段「第一天该问什么」，让 AI 先问清楚称呼、底线、常用设备，再动手写。
+
+## 用
+
+日常三句话：
+
+- **「记一条：……」** → 进缓冲，不占上下文
+- **「查一下……」** → 只在记忆里搜，返回 `文件:行号 内容`
+- **「做一次梦」** → 把缓冲归纳进 L2/L3，清场，归档
+
+做梦必须由模型做：归纳是语义判断，插件不会调 LLM。插件只管备料和落盘。
+
+## 改坏了能修
+
+L1 少一节，整套记忆就失能了（模型不知道该去查，或者不知道红线在哪）。所以：
+
+- `memory_status` 检查骨架节在不在，缺了报红
+- 缺骨架节时，`memory_dream_commit` **直接拒绝执行**
+- 每次 L1 有改动，自动存一份 `applied/L1-<时间>-<哈希>.md`
+- `memory_restore` 三档恢复：只补缺失的节 / 整份换回模板 / 从某个历史版本恢复
+
+这三条是代码层的，改文本绕不过去。
+
+## 命令行（不装插件也能用）
+
+`memory/scripts/mem.mjs` 零依赖，只需要 node：
+
+```bash
+node memory/scripts/mem.mjs status  --root .
+node memory/scripts/mem.mjs init    --root /path/to/workspace
+node memory/scripts/mem.mjs append  --root . "记一条"
+node memory/scripts/mem.mjs recall  --root . "NAS"
+node memory/scripts/mem.mjs dream   --root .
+node memory/scripts/mem.mjs commit  --root . --digest <dream 给的> --note "结论…"
+```
+
+这是退路。插件因为 DSH 版本变了装不上，或者你换了别的客户端，`memory/` 和 `mem.mjs` 都还在。
+
+## 记忆页签
+
+会话顶部多一个「记忆」页签：五层多大、L1 有没有超预算、缓冲攒了几条、多久没做梦。点小卡能看那层全文。只读——要改内容就说话。
+
+## 它做不到的事
+
+这段建议先看，再决定装不装。
+
+- **不会自动记住。** 没有「悄悄记下一切」这回事。要么你说「记一条」，要么模型判断值得记。没有后台进程在偷听。
+- **不是向量检索。** `memory_recall` 就是全文匹配，关键词对不上就搜不到。想更准，主题文件里多写几个别名。
+- **提炼一定会丢细节。** 做梦是模型归纳，归纳就有损。所以原文永久保留，摘要对不上时能翻回去。
+- **模型可以不听。** L1 里的规矩是提示词，不是代码门禁。碰上不听话的模型，它可能就是不查记忆直接编。插件能做的只有把规矩摆在那儿，以及在你改坏结构时报警。
+- **只在 DSH 里自动注入。** 换了客户端，得你自己把 L1 贴进系统提示。
+
+## 隐私
+
+`memory/.gitignore` 写的是 `*`，整个 `memory/` 不进版本控制——里面会有你的主机名、IP、路径、口令位置。要备份用 rsync 之类，别用 Git。
+
+## 许可
+
+MIT

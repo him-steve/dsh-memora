@@ -1,0 +1,13 @@
+# dsh-memory-layers 的 bundle 装配。
+#
+# 这一行把插件插进 DSH 的插件树。id 固定为 memory-layers，
+# 用户在 cordis.patch.yml 里按这个 id 改配置（比如换记忆目录名）。
+- insert:
+    - id: memory-layers
+      name: '@steve/dsh-memory-layers'
+      config:
+        # 记忆目录名，相对会话工作区。默认 memory。
+        dir: memory
+        # 每隔几小时自动把新会话导成 L3_RAW 原文（0 = 关掉）。
+        # 这是「谈过的自动变成文件」的那一环，不开就得手动叫 memory_archive。
+        archiveEveryHours: 4

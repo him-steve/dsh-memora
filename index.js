@@ -1,0 +1,516 @@
+/**
+ * dsh-memory-layers — 分层记忆插件（外壳）
+ *
+ * 真正的逻辑全在 core/mem.mjs。这个文件只做三件事：
+ *   1. 把会话工作区解析成 root
+ *   2. 把 6 个工具注册到 ctx.tools
+ *   3. 把 mem.mjs 的返回值转成模型能读的文本
+ *
+ * 故意不 import '@deepseek-ai/dsh-tools'：从工作区 symlink 进来的插件包
+ * 解析不到 DSH 安装内部的 @deepseek-ai/* 依赖，而 ctx.tools.register()
+ * 本身吃的是纯对象。
+ */
+
+import * as mem from './core/mem.mjs'
+import * as archive from './core/archive.mjs'
+
+const defineTool = (definition) => ({
+  // DSH 要求每个工具声明 output：schema 是返回值的 JSON Schema，
+  // render 把它转成给模型看的文本块。我们所有工具都返回一段文本，
+  // 所以这里统一补，省得每个工具重复写。
+  output: {
+    schema: { type: 'string' },
+    render: (_args, value) => [
+      { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) },
+    ],
+  },
+  ...definition,
+})
+
+export const inject = ['tools', 'commands', 'agents']
+
+export const name = 'memory-layers'
+
+const NO_ROOT =
+  '无法确定工作区：这个工具必须由会话调用，或显式传 root（绝对路径）。未写入任何文件。'
+
+/**
+ * root 解析顺序：
+ *   1. 显式 args.root（给测试和非会话场景用）
+ *   2. exec.agent.session.header.cwd（正常路径）
+ * 取不到就抛错，绝不 fallback 到 process.cwd()——那会把用户的记忆写进 DSH 安装目录。
+ */
+function resolveRoot(args, exec) {
+  if (typeof args?.root === 'string' && args.root.trim()) return args.root.trim()
+  const cwd = exec?.agent?.session?.header?.cwd
+  if (typeof cwd === 'string' && mem.isAbsolute(cwd)) return cwd
+  return null
+}
+
+function fail(message) {
+  return message
+}
+
+// ── 工具 ────────────────────────────────────────────────────────────
+
+const statusTool = defineTool({
+  name: 'memory_status',
+  description:
+    '看记忆系统状态：五层各多少字节、L1 是否超预算、缓冲攒了几条、上次做梦是几天前、有哪些主题文件。不读正文。',
+  parameters: {
+    root: {
+      type: 'string',
+      description: '工作区绝对路径。会话里可省略，插件会自动取当前会话的工作区。',
+    },
+  },
+  async execute(args, exec) {
+    const root = resolveRoot(args, exec)
+    if (!root) return fail(NO_ROOT)
+    const s = mem.status({ root })
+    const lines = [`记忆目录：${s.dir}`, '']
+    for (const l of s.layers) {
+      const flag = l.over ? '  ⚠ 超出预算' : ''
+      const budget = l.budget ? `（预算 ${l.budget} B）` : ''
+      lines.push(
+        `${l.title.padEnd(10)} ${String(l.bytes).padStart(7)} B / ${String(l.lines).padStart(3)} 行${budget}${flag}`,
+      )
+    }
+    lines.push('', `缓冲：${s.buffer.lines} 条（满 ${s.buffer.limit} 条该做梦）`)
+    lines.push(
+      `上次做梦：${s.dream.lastAt ?? '从未'}` +
+        (s.dream.daysAgo !== null ? `（${s.dream.daysAgo} 天前）` : '') +
+        (s.dream.due ? '  ⚠ 该做梦了' : ''),
+    )
+    lines.push(`原文：${s.raw.count} 个文件，${s.raw.bytes} 字节`)
+    if (s.topics.length) lines.push(`主题：${s.topics.map((t) => t.title).join('、')}`)
+    if (s.health && s.health.issues.length) {
+      lines.push('', s.health.ok ? '结构提醒：' : '⚠ 结构有问题（做梦会被拒绝，先修）：')
+      for (const i of s.health.issues) {
+        lines.push(`${i.level === 'error' ? '✗' : '·'} ${i.msg}`)
+      }
+    }
+    if (s.l1Snapshot) lines.push('', `L1 有改动，已存一份历史版本：${s.l1Snapshot}`)
+    return lines.join('\n')
+  },
+})
+
+const initTool = defineTool({
+  name: 'memory_init',
+  description:
+    '在会话工作区初始化记忆系统：建 L0/L1/L2/L3 四个文件、L3_RAW/ applied/ topics/ scripts/ 四个目录、缓冲、.gitignore、TOPICS.md，并把 L1 镜像进 AGENTS.md（仅在 AGENTS.md 不存在时写入，存在则只提示合并）。幂等，可重复跑。',
+  parameters: {
+    root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
+  },
+  async execute(args, exec) {
+    const root = resolveRoot(args, exec)
+    if (!root) return fail(NO_ROOT)
+    const r = mem.init({ root })
+    const out = [`已初始化：${r.dir}`, r.created.length ? `新建：${r.created.join('、')}` : '新建：无（都已存在）']
+    if (r.skipped.length) out.push(`跳过：${r.skipped.join('、')}`)
+    if (r.agents.action === 'created') {
+      out.push(`AGENTS.md 已写入（${r.agents.file}），下个会话生效。`)
+    } else if (r.agents.action === 'needs-merge') {
+      out.push(`AGENTS.md 已存在但没提记忆。把下面这段并进去：\n\n${r.agents.snippet}`)
+    } else if (r.agents.action === 'present') {
+      out.push('AGENTS.md 已包含记忆段，没动它。')
+    }
+    if (r.next) out.push('', '---', r.next)
+    out.push(
+      '',
+      '如果是用户第一次用（刚刚让建的），别直接就完事——接着问三个问题，一次问完：',
+      '① 怎么称呼你；② 这台机器你主要拿来做什么；③ 有什么我必须守的规矩（比如别删数据、别花钱、别开公网）。',
+      '拿到回答就分拣：规矩进 L1（改完记得提醒重跑 init 或手动镜像进 AGENTS.md）、具体事实进 L2、有理由的历史进 L3。',
+    )
+    return out.join('\n')
+  },
+})
+
+const appendTool = defineTool({
+  name: 'memory_append',
+  description:
+    '记一条到记忆。默认进缓冲（temp_new_memory.log），等做梦时再整理进 L2/L3。也可直接指定 layer：l0（当天便利贴）、l2（热知识）、l3（归档）。l1 会被拒绝——那层每轮都进上下文，必须人确认。',
+  parameters: {
+    text: { type: 'string', required: true, description: '要记的内容，一句话讲清事实。' },
+    layer: {
+      type: 'string',
+      description: 'buffer（默认）| l0 | l2 | l3。写 l1 会被拒绝。',
+    },
+    root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
+  },
+  async execute(args, exec) {
+    const root = resolveRoot(args, exec)
+    if (!root) return fail(NO_ROOT)
+    const r = mem.append({ root, text: args.text, layer: args.layer || 'buffer' })
+    const where = r.layer === 'buffer' ? `缓冲（现 ${r.lines} 条）` : r.target
+    return `已记入 ${where}。${r.due ? '\n缓冲已满 20 条，建议现在做一次梦。' : ''}`
+  },
+})
+
+const recallTool = defineTool({
+  name: 'memory_recall',
+  description:
+    '在记忆里搜关键词，返回「文件:行号 内容」。默认搜 L2 知识、L3 归档和 topics/ 主题正文，不碰 L3_RAW 原文（量大、少用）。没命中时会列出可查的主题清单。',
+  parameters: {
+    query: { type: 'string', required: true, description: '关键词，支持中文。' },
+    includeRaw: { type: 'boolean', description: '是否连 L3_RAW 原文一起搜，默认 false。' },
+    root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
+  },
+  async execute(args, exec) {
+    const root = resolveRoot(args, exec)
+    if (!root) return fail(NO_ROOT)
+    const r = mem.recall({ root, query: args.query, includeRaw: !!args.includeRaw })
+    if (!r.hits.length) {
+      const tail = r.topics.length
+        ? `\n可查的主题：${r.topics.map((t) => `${t.title}（${t.file}）`).join('、')}`
+        : '\n（也没有主题文件）'
+      return `没命中「${r.query}」。${tail}`
+    }
+    const body = r.hits.map((h) => `${h.file}:${h.line}  ${h.text}`).join('\n')
+    return `${r.hits.length} 条命中：\n\n${body}${r.truncated ? '\n\n（已截断，缩小关键词再试）' : ''}`
+  },
+})
+
+const triageTool = defineTool({
+  name: 'memory_triage',
+  description:
+    '做梦第一步：备料。返回上次做梦时间、缓冲条目、L0 便利贴、手机随手记、以及「已归档但还没提炼过」的原文清单（这才是做梦的主要原料），外加一个 digest。归纳完调 memory_triage_commit 提交，digest 原样带回。',
+  parameters: {
+    root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
+  },
+  async execute(args, exec) {
+    const root = resolveRoot(args, exec)
+    if (!root) return fail(NO_ROOT)
+    const r = mem.triage({ root })
+    const out = [
+      `上次做梦：${r.lastAt ?? '从未'}` + (r.daysAgo !== null ? `（${r.daysAgo} 天前）` : ''),
+      `缓冲 digest：${r.buffer.digest}`,
+      '',
+      `缓冲里的条目（${r.buffer.lines.length} 条）：`,
+      r.buffer.lines.length ? r.buffer.lines.map((l) => `  ${l}`).join('\n') : '  （空）',
+      '',
+      `L0 便利贴（${r.l0.lines.length} 条真事；文件共 ${r.l0.fileLines} 行 / ${r.l0.bytes} 字节，说明行不算条目）：`,
+      r.l0.lines.length ? r.l0.lines.map((l) => `  ${l}`).join('\n') : '  （没有条目，只有模板说明）',
+      '',
+      `原文：共 ${r.raw.total} 个，其中 ${r.raw.pendingTotal} 个还没提炼过（下面只列最新 ${r.raw.pending.length} 篇，一次挑 3-8 篇就够，剩下的下次）`,
+      '',
+      r.raw.pending.length
+        ? '未提炼原文（做梦的主要原料）：\n' +
+          r.raw.pending.map((x) => `  ${x.file}  ${x.lines} 行 / ${x.bytes} 字节`).join('\n')
+        : '未提炼原文：（没有，全提炼过了）',
+      '',
+      `手机随手记 memo：${r.memo.lines.length} 条`,
+      r.memo.lines.length ? r.memo.lines.map((l) => `  ${l}`).join('\n') : '  （空）',
+      '',
+      `台账：已提炼 ${r.ledger.done} 个会话` + (r.ledger.lastTriage ? `，上次 ${String(r.ledger.lastTriage).slice(0, 10)}` : ''),
+      '',
+      '接下来：',
+      ...r.next.map((n) => `- ${n}`),
+    ]
+    return out.join('\n')
+  },
+})
+
+const triageCommitTool = defineTool({
+  name: 'memory_triage_commit',
+  description:
+    '做梦第二步：落盘并清场。把 l3Summary 写成 L3 的「做梦整理」一节，把 l2Append 的行追加到 L2 指定节（只能追加到已存在的 ## 节），归档缓冲和 L0 到 applied/，写上次做梦日期，并把 sessions 里的原文标记为「已提炼」。必须带 memory_triage 返回的 digest，缓冲变过就拒绝。',
+  parameters: {
+    digest: { type: 'string', required: true, description: 'memory_dream 返回的 digest，原样带回。' },
+    l3Summary: {
+      type: 'string',
+      required: true,
+      description: '这一轮整理出的 L3 内容，用「结论/理由/后果」的格式写。',
+    },
+    l2Append: {
+      type: 'string',
+      description:
+        '要追加进 L2 的行，JSON 数组字符串，形如 [{"section":"## 二、设备与环境","lines":["- 新增一条"]}]。只追加到已存在的节。',
+    },
+    keepL0: { type: 'boolean', description: 'true 则保留 L0 不清空，默认 false。' },
+    sessions: {
+      type: 'string',
+      description:
+        '这轮提炼过的原文文件名，JSON 数组或逗号分隔，如 ["2026-10-29-eb6abf73.md"]。传了就打台账，下次不再翻出来。',
+    },
+    root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
+  },
+  async execute(args, exec) {
+    const root = resolveRoot(args, exec)
+    if (!root) return fail(NO_ROOT)
+
+    let l2Append = []
+    if (args.l2Append) {
+      try {
+        l2Append = typeof args.l2Append === 'string' ? JSON.parse(args.l2Append) : args.l2Append
+      } catch {
+        return 'l2Append 不是合法 JSON。要么不传，要么传 [{"section":"## 二、设备与环境","lines":["- ..."]}] 这样的数组。'
+      }
+      if (!Array.isArray(l2Append)) return 'l2Append 必须是数组。'
+    }
+
+    let sessions = []
+    if (args.sessions) {
+      const raw = String(args.sessions).trim()
+      try {
+        sessions = raw.startsWith('[') ? JSON.parse(raw) : raw.split(',').map((x) => x.trim())
+      } catch {
+        return 'sessions 解析失败。要么不传，要么传 ["2026-10-29-eb6abf73.md"] 这样的数组。'
+      }
+      if (!Array.isArray(sessions)) sessions = []
+      sessions = sessions.filter(Boolean).map(String)
+    }
+
+    const r = mem.triageCommit({
+      root,
+      digest: args.digest,
+      l3Summary: args.l3Summary,
+      l2Append,
+      keepL0: !!args.keepL0,
+      sessions,
+    })
+
+    const out = [`已清场（${r.date}）`, `L3：${r.l3Section}`]
+    if (r.l2.length) {
+      out.push(
+        'L2：' +
+          r.l2.map((x) => (x.error ? `${x.section} 跳过（${x.error}）` : `${x.section} +${x.added} 行`)).join('；'),
+      )
+    }
+    out.push(`归档：${r.archived.length ? r.archived.map((a) => a.split(/[\\/]/).slice(-2).join('/')).join('、') : '无（缓冲本来就空）'}`)
+    if (r.triaged) out.push(`台账：${r.triaged} 个原文标记为已提炼`)
+    out.push(`下次做梦：${r.nextDream} 之后，或缓冲满 20 条时`)
+    return out.join('\n')
+  },
+})
+
+// ── 导入 ────────────────────────────────────────────────────────────
+
+const importTool = defineTool({
+  name: 'memory_import',
+  description:
+    '给已经有一堆旧记忆的用户用：扫工作区里可能存着记忆的文件（AGENTS.md、CLAUDE.md、.cursorrules、README、docs/*.md、notes/*.md 等），只读回预览，不写任何东西。拿到预览后由你自己判断每条该进哪一层，再用 memory_append 逐条写入。先跑这个，别猜用户有什么记忆。',
+  parameters: {
+    paths: {
+      type: 'string',
+      description: '想额外指定要读的文件，逗号分隔（相对工作区或绝对路径）。一般不用传，会自动扫常见位置。',
+    },
+    maxFiles: { type: 'number', description: '最多读几个文件，默认 20。' },
+    root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
+  },
+  async execute(args, exec) {
+    const root = resolveRoot(args, exec)
+    if (!root) return fail(NO_ROOT)
+
+    const extraPaths = String(args.paths || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+
+    const r = mem.scanImport({
+      root,
+      extraPaths,
+      maxFiles: Number(args.maxFiles) > 0 ? Number(args.maxFiles) : 20,
+    })
+
+    if (!r.count) {
+      return [
+        '没在工作区里找到像样的旧记忆文件。',
+        '可以这样：让主人直接把旧记忆贴进来，或者把文件放到工作区根目录再跑一次。',
+        '如果主人是从零开始，跳过导入直接聊天记录即可。',
+      ].join('\n')
+    }
+
+    const out = [`找到 ${r.count} 个可能装着旧记忆的文件（只读，没动任何东西）：`, '']
+    for (const f of r.files) {
+      out.push(`### ${f.path}  ·  ${f.bytes} 字节 / ${f.lines} 行${f.truncated ? `（只显示前 30 行）` : ''}`)
+      out.push(f.preview)
+      out.push('')
+    }
+    out.push('---')
+    out.push('下一步（按这个顺序做，别一次性把全文塞进 L2）：')
+    out.push('1. 逐条判断：**不遵守会出事故的规矩** → 进 L1（但 L1 工具拒写，要先把候选列给主人点头，再由主人手改 `memory/L1_CORE_MEMORY.md`）。')
+    out.push('2. **具体事实**（型号、IP、路径、偏好、约定）→ `memory_append` 写 `l2`，一条一行。')
+    out.push('3. **有理由的历史细节**（为什么这么定、踩过什么坑）→ `memory_append` 写 `l3`。')
+    out.push('4. **原始长文**（懒得提炼的旧文档）→ 让主人决定是否拷进 `memory/L3_RAW/`。')
+    out.push('5. 归纳完告诉主人：进了几条 L2、几条 L3、L1 候选项有哪些。')
+    return out.join('\n')
+  },
+})
+
+const restoreTool = defineTool({
+  name: 'memory_restore',
+  description:
+    '把被改乱的 L1 修回来。mode=repair（默认）只把缺失的骨架节从模板补回，你写的正文不动；mode=reset 整份换回出厂模板；from 指定 applied/ 里某个历史版本整份恢复。每次恢复前都会先把当前内容存一份。',
+  parameters: {
+    mode: {
+      type: 'string',
+      description: 'repair（默认，只补缺失的骨架节）| reset（整份换回模板）',
+    },
+    from: {
+      type: 'string',
+      description: '要恢复的历史版本，如 applied/L1-2026-11-27-1547-d00f51446a3d.md。给了它就忽略 mode。',
+    },
+    root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
+  },
+  async execute(args, exec) {
+    const root = resolveRoot(args, exec)
+    if (!root) return fail(NO_ROOT)
+    const r = mem.restore({
+      root,
+      mode: args.mode === 'reset' ? 'reset' : 'repair',
+      from: args.from || '',
+    })
+    const out = []
+    if (r.mode === 'from') {
+      out.push(`已从历史版本恢复：${r.from}（${r.bytes} 字节）`)
+    } else if (r.mode === 'reset') {
+      out.push(`已整份恢复成出厂模板（${r.bytes} 字节）。你原来写的正文没了。`)
+    } else if (r.added.length) {
+      out.push(`补回了缺失的节：${r.added.join('、')}（现在 ${r.bytes} 字节）`)
+    } else {
+      out.push(r.note || '骨架节都在，没动。')
+    }
+    if (r.backup) out.push(`恢复前的版本已存：${r.backup}`)
+    return out.join('\n')
+  },
+})
+
+// ── 斜杠命令 ────────────────────────────────────────────────────────
+
+// /dream 是「一键做梦」的可行形态：命令走官方通道（ctx.commands），
+// 处理器能直接拿到 agent，用 followup 排一轮真正的工作。
+// 为什么不放页面按钮：客户端没有写通道，第三方注册不了 Remote，
+// 页面说的话进不来；而命令是 host 自己受理的。
+const DREAM_PROMPT = [
+  '做一次梦：把记忆缓冲整理进 L2/L3。',
+  '',
+  '步骤：',
+  '1. 先调 memory_dream 拿缓冲条目和 digest；',
+  '2. 逐条判断：具体事实进 L2（一条一行，讲清是什么+在哪+何时有效）；有理由的历史进 L3（结论/理由/后果）；没复用价值的直接丢；',
+  '3. 调 memory_dream_commit，带上刚才的 digest 落盘清场；',
+  '4. 简短告诉主人：这轮进了几条 L2、几条 L3、丢了什么、下次什么时候再做。',
+].join('\n')
+
+const dreamCommand = {
+  name: 'dream',
+  description: '整理记忆缓冲：归纳进 L2/L3，归档清场',
+  input: { hint: '[可选补充要求]' },
+  async handler({ agent, rawInput }) {
+    const extra = String(rawInput || '').trim()
+    const text = extra ? `${DREAM_PROMPT}\n\n主人补充：${extra}` : DREAM_PROMPT
+    try {
+      await agent.followup({
+        content: [{ type: 'text', text }],
+        source: { kind: 'memory-plugin' },
+      })
+      return { kind: 'success', text: '开始整理记忆缓冲…' }
+    } catch (e) {
+      return { kind: 'error', text: '没能开始：' + ((e && e.message) || e) }
+    }
+  },
+}
+
+// ── 归档 ────────────────────────────────────────────────────────────
+
+const archiveTool = defineTool({
+  name: 'memory_archive',
+  description:
+    '把 DSH 的会话日志导成 memory/L3_RAW/ 里的原文（每会话一个 .md）。这是「自动记住」的来源：不导成文件，谈过的就只剩模型脑子里的印象，换个对话就没了。增量做，导过的不会重复导，可以放心反复跑。',
+  parameters: {
+    sessionsDir: {
+      type: 'string',
+      description: 'DSH 会话目录。一般不用传，自动用 $DSH_HOME/sessions 或 ~/.dsh/sessions。',
+    },
+    root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
+  },
+  async execute(args, exec) {
+    const root = resolveRoot(args, exec)
+    if (!root) return fail(NO_ROOT)
+
+    let sessionsDir = String(args.sessionsDir || '').trim()
+    if (!sessionsDir) {
+      const dshHome = String(process.env.DSH_HOME || '').trim()
+      const base = dshHome || ((process.env.USERPROFILE || process.env.HOME || '') + '/.dsh')
+      if (!base) return fail('拿不到 DSH 目录，请显式传 sessionsDir。')
+      sessionsDir = base.replace(/[\/]+$/, '') + '/sessions'
+    }
+
+    const r = archive.archiveSessions({ root, sessionsDir })
+    const rawDir = [root.replace(/[\/]+$/, ''), 'memory', 'L3_RAW'].join(String.fromCharCode(47))
+    const out = [
+      `扫描 ${r.total} 个会话文件，新归档 ${r.files.length} 个，跳过 ${r.skipped} 个（已导过）。`,
+      `原文目录：${rawDir}`,
+      `台账里共 ${r.ledger} 个会话。`,
+    ]
+    if (r.files.length) {
+      out.push('', '这轮新导出的：')
+      for (const c of r.files.slice(0, 12)) out.push(`  ${c.file}  ${c.blocks} 块`)
+      if (r.files.length > 12) out.push(`  …还有 ${r.files.length - 12} 个`)
+    }
+    out.push('', '下一步：memory_triage 把这些原文和缓冲一起备成一桌，再归纳进 L2/L3。')
+    return out.join('\n')
+  },
+})
+
+// ── 定时归档 ────────────────────────────────────────────────────────
+//
+// 「自动记住」的关键一环：不导成文件，谈过的就只剩模型脑子里的印象。
+// 靠 agent.followup() 不需要用户先说话，所以定时器到点自己去导。
+
+function dshSessionsDir() {
+  const dshHome = String(process.env.DSH_HOME || '').trim()
+  const base = dshHome || ((process.env.USERPROFILE || process.env.HOME || '') + '/.dsh')
+  if (!base) return ''
+  return base.replace(/[\/]+$/, '') + '/sessions'
+}
+
+function archiveAllWorkspaces(ctx) {
+  const dirs = new Set()
+  try {
+    const list = ctx.agents && typeof ctx.agents.list === 'function' ? ctx.agents.list() : []
+    for (const a of list) {
+      const cwd = a && a.session && a.session.header && a.session.header.cwd
+      if (typeof cwd === 'string' && cwd) dirs.add(cwd)
+    }
+  } catch {
+    /* 拿不到就算了，下一轮再说 */
+  }
+  const sessionsDir = dshSessionsDir()
+  if (!sessionsDir) return 0
+  let n = 0
+  for (const root of dirs) {
+    try {
+      const r = archive.archiveSessions({ root, sessionsDir })
+      n += r.files.length
+    } catch {
+      /* 单个工作区失败不影响别的 */
+    }
+  }
+  return n
+}
+
+// ── 注册 ────────────────────────────────────────────────────────────
+
+export function apply(ctx, config = {}) {
+  // 定时归档：默认 4 小时一次，config.archiveEveryHours = 0 关掉
+  const everyHours = Number(config.archiveEveryHours ?? 4)
+  if (Number.isFinite(everyHours) && everyHours > 0) {
+    ctx.effect(() => {
+      const timer = setInterval(() => archiveAllWorkspaces(ctx), everyHours * 3600 * 1000)
+      if (timer && typeof timer.unref === 'function') timer.unref()
+      return () => clearInterval(timer)
+    })
+  }
+
+  const tools = [statusTool, initTool, appendTool, recallTool, triageTool, triageCommitTool, archiveTool, importTool, restoreTool]
+  for (const tool of tools) {
+    ctx.effect(() => ctx.tools.register(tool))
+  }
+
+  // commands 只在交互式 UI 里存在（有输入框的跑法都有）。
+  ctx.effect(() => {
+    const out = ctx.commands.register(dreamCommand)
+    console.log('[memory-layers] /dream 命令已注册')
+    return out
+  })
+}
