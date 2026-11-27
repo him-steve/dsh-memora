@@ -239,12 +239,52 @@ window.__ModuleLoader__.load({
       });
     }
 
+    const MANUAL = [
+      '# 记忆手册',
+      '',
+      '## 它是干什么的',
+      '把这次会话学到的东西写进五个文件，下次开会话自动带上。文件都在工作区的 `memory/` 里，插件只负责读给你看、帮你写——不联网、不上传。',
+      '',
+      '## 五层各管什么',
+      '- **L1 常驻** `L1_CORE_MEMORY.md` —— 每轮都进上下文，上限 1800 字节。放称呼、语气、红线。改它要人点头。',
+      '- **L2 知识** `L2_KNOWLEDGE.md` —— 精确事实：设备、地址、路径、账号规则。不自动注入，问到了才读。',
+      '- **L3 归档** `L3_ARCHIVE_MEMORY.md` —— 决策、理由、踩过的坑。按关键词检索。',
+      '- **L3_RAW 原文** `L3_RAW/` —— 会话原文，一字不改，永不删。摘要对不上时翻它。',
+      '- **L0 便利贴** `L0_RECENT.md` —— 最近两周的琐事，不进检索，问「前几天那事」才看。',
+      '',
+      '## 怎么说它就动',
+      '- 「记一条 …」→ 进缓冲，不占上下文',
+      '- 「做下梦」→ 缓冲满 20 条、或隔了 7 天：把碎片提炼成 L2/L3',
+      '- 「查一下 …」→ 搜 L2/L3，先过一遍同义词钩子',
+      '- 「把 L1 修回来」→ 从 `applied/` 的备份恢复，并同步 AGENTS.md',
+      '- 「开始全量扫描」→ 历史会话导成原文再逐批提炼。第一次必须做，费 token',
+      '',
+      '## 同义词钩子',
+      '`memory/recall_map.json` 里一组词互为别名，命中任意一个就把整组拿去搜。问「pve」能搜到只写了 IP 的那行，靠的就是它。',
+      '',
+      '## 隐私边界',
+      '- 只读本工作区的 `memory/` 和本机会话文件，导出只在本地',
+      '- 不联网、不上传、不调外部接口',
+      '- 凭据只记「在哪」，不记密码',
+      '',
+      '## 坏了自己修',
+      '- 改 L1 前自动备份到 `memory/applied/`',
+      '- AGENTS.md 里那段由插件维护，手改会被覆盖',
+      '- `memory/` 整个目录可以直接 `git init` 版本化',
+      '',
+      '## 它做不到',
+      '- 不替你判断哪条重要：提炼质量取决于那一次对话',
+      '- 不做向量检索，就是文件 + 关键词',
+      '- 不跨机器同步',
+    ].join(String.fromCharCode(10))
+
     function Panel(props) {
       const [rows, setRows] = React.useState([]);
       const [note, setNote] = React.useState('读取中…');
       const [tips, setTips] = React.useState({ buffer: null, dreamDays: null });
       const [active, setActive] = React.useState('l1');
       const [onb, setOnb] = React.useState(null);
+      const [manual, setManual] = React.useState(false);
 
       React.useEffect(() => {
         let alive = true;
@@ -324,6 +364,22 @@ window.__ModuleLoader__.load({
             },
             bufFull ? '缓冲满了，该做梦' : '有 ' + tips.dreamDays + ' 天没整理',
           ),
+        h(
+          'span',
+          {
+            onClick: () => setManual((v) => !v),
+            title: '用法速查',
+            style: {
+              marginLeft: alert ? 8 : 'auto', cursor: 'pointer', fontSize: 11.5,
+              padding: '4px 11px', borderRadius: 999,
+              color: manual ? C.bg : C.fg2,
+              background: manual ? C.brand : mix(C.fg3, 10),
+              border: '1px solid ' + (manual ? C.brand : C.line),
+              transition: 'background .15s ease',
+            },
+          },
+          manual ? '← 回到记忆' : '手册',
+        ),
       );
 
       // ── 大卡 ──
@@ -472,6 +528,20 @@ window.__ModuleLoader__.load({
             )
           : null;
 
+      const manualCard = h(
+        'div',
+        {
+          style: {
+            flex: '1 1 0', minHeight: 0, overflow: 'auto', padding: '16px 20px 22px',
+            border: '1px solid ' + C.line, borderRadius: 16, background: C.bg,
+            fontSize: 13, lineHeight: 1.78, wordBreak: 'break-word',
+            boxShadow: '0 1px 2px rgba(0,0,0,.05),0 18px 44px -26px rgba(0,0,0,.35)',
+          },
+        },
+        renderMd(MANUAL),
+      );
+
+      if (manual) return h('div', { style: shell }, h('style', null, CSS), header, manualCard);
       return h('div', { style: shell }, h('style', null, CSS), header, onbBar, bigCard, minorGrid, footer);
     }
 
