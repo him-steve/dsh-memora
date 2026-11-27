@@ -244,6 +244,7 @@ window.__ModuleLoader__.load({
       const [note, setNote] = React.useState('读取中…');
       const [tips, setTips] = React.useState({ buffer: null, dreamDays: null });
       const [active, setActive] = React.useState('l1');
+      const [onb, setOnb] = React.useState(null);
 
       React.useEffect(() => {
         let alive = true;
@@ -261,14 +262,20 @@ window.__ModuleLoader__.load({
           Promise.all(LAYERS.map((l) => readOne(wf, sid, l.file).then((r) => ({ ...l, ...r })))),
           readOne(wf, sid, 'memory/temp_new_memory.log'),
           readOne(wf, sid, 'memory/.last-dream'),
+          readOne(wf, sid, 'memory/.onboarding.json'),
         ])
-          .then(([layerRows, buf, dream]) => {
+          .then(([layerRows, buf, dream, onbFile]) => {
             if (!alive) return;
             setRows(layerRows);
             setNote('');
             const bufLines = (buf.text || '').split(/\r?\n/).filter((x) => x.trim()).length;
             const last = (dream.text || '').trim();
             setTips({ buffer: buf.missing ? null : bufLines, dreamDays: last ? daysSince(last) : null });
+            try {
+              setOnb(onbFile && !onbFile.missing ? JSON.parse(onbFile.text) : null);
+            } catch (e) {
+              setOnb(null);
+            }
           })
           .catch((e) => { if (alive) setNote(String((e && e.message) || e)); });
 
@@ -449,7 +456,23 @@ window.__ModuleLoader__.load({
           h('span', { style: { marginLeft: 'auto', color: C.err, fontSize: 10.5 } }, '诊断: ' + runtime.probe.error),
       );
 
-      return h('div', { style: shell }, h('style', null, CSS), header, bigCard, minorGrid, footer);
+      const onbBar =
+        onb && onb.fullScan === 'pending'
+          ? h(
+              'div',
+              {
+                style: {
+                  display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', flex: '0 0 auto',
+                  fontSize: 12, padding: '9px 13px', borderRadius: 11,
+                  background: mix(C.err, 8), border: '1px solid ' + mix(C.err, 26), color: C.err,
+                },
+              },
+              h('span', { style: { fontWeight: 700 } }, '记忆还没成型'),
+              h('span', { style: { color: C.fg2 } }, '首启全量扫描没做，L2/L3 还是空的。说「开始全量扫描」，让它把历史对话扫一遍。'),
+            )
+          : null;
+
+      return h('div', { style: shell }, h('style', null, CSS), header, onbBar, bigCard, minorGrid, footer);
     }
 
     return {

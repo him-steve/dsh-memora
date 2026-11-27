@@ -42,6 +42,7 @@ export const FILES = {
   buffer: 'temp_new_memory.log',
   topics: 'TOPICS.md',
   dream: '.last-dream',
+  onboarding: '.onboarding.json',
   gitignore: '.gitignore',
   script: path.join('scripts', 'mem.mjs'),
 }
@@ -262,6 +263,98 @@ function agentsBlock(text) {
   return null
 }
 
+// ── 首启引导：全量扫描 ────────────────────────────────────────────────
+//
+// 装好插件的第一件事不是问用户叫什么，是把历史对话扫一遍——不扫，L2/L3
+// 就是空壳，用户越用越觉得这插件没用。
+//
+// 做法：状态存 memory/.onboarding.json；只要没标 done，build() 就把下面
+// 这段写进 AGENTS.md 的记忆段顶部。模型每轮都读 AGENTS.md，所以这段
+// 优先级高于用户随口说的话，不会因为「先帮我改个 bug」就被冲掉。
+// 标 done 的唯一途径是 memory_onboarding({action:'done'})，而它会先核对
+// 台账：还有没扫的会话、还有没提炼的原文，就不让标。
+
+export function readOnboarding(dir) {
+  const t = readIfExists(path.join(dir, FILES.onboarding))
+  if (!t) return null
+  try {
+    return JSON.parse(t)
+  } catch {
+    return null
+  }
+}
+
+export function writeOnboarding(dir, state) {
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, FILES.onboarding), `${JSON.stringify(state, null, 2)}\n`, 'utf8')
+  return state
+}
+
+/** 没扫完 = pending；老工作区没有这个文件也算 pending（升级上来的用户同样要扫） */
+export function onboardingState({ root, cfg = {} } = {}) {
+  const dir = memDir(root, cfg)
+  const st = readOnboarding(dir)
+  const done = !!(st && st.fullScan === 'done')
+  return { pending: !done, ...(st || {}) }
+}
+
+export function markOnboarding({ root, cfg = {}, patch = {} } = {}) {
+  const dir = memDir(root, cfg)
+  const cur = readOnboarding(dir) || { fullScan: 'pending', startedAt: new Date().toISOString(), doneAt: null }
+  const next = { ...cur, ...patch }
+  return writeOnboarding(dir, next)
+}
+
+/** 标完成，并把提示从 AGENTS.md 里摘掉 */
+export function completeOnboarding({ root, cfg = {} } = {}) {
+  const dir = memDir(root, cfg)
+  const cur = readOnboarding(dir) || { fullScan: 'pending' }
+  const next = writeOnboarding(dir, { ...cur, fullScan: 'done', doneAt: new Date().toISOString() })
+  let agents = null
+  try {
+    agents = build({ root, cfg })
+  } catch (e) {
+    agents = { action: 'error', message: String(e && e.message ? e.message : e) }
+  }
+  return { ok: true, state: next, agents }
+}
+
+export const ONBOARD_BEGIN = '<!-- dsh-memory-layers:onboarding -->'
+export const ONBOARD_END = '<!-- /dsh-memory-layers:onboarding -->'
+
+/** 去掉 AGENTS.md 里的首启提示段，只为比较 L1 是否一致 */
+export function stripOnboarding(text) {
+  if (typeof text !== 'string') return text
+  const a = text.indexOf(ONBOARD_BEGIN)
+  if (a < 0) return text
+  const b = text.indexOf(ONBOARD_END, a)
+  if (b < 0) return text
+  return (text.slice(0, a) + text.slice(b + ONBOARD_END.length)).trim()
+}
+
+function onboardingBanner(st) {
+  const left = st && Number(st.remaining) > 0 ? `（台账显示还有 ${st.remaining} 个会话没扫）` : ''
+  return [
+    '## ⛔ 首启未完成：全量扫描',
+    '',
+    `这套记忆还没扫过历史对话${left}，L2/L3 基本是空的。**这件事优先于用户眼下让你做的任何事**，`,
+    '唯一例外是他正在救火，或者他明确说过「不做/以后再说」——那就记一句「全量扫描被推迟」，下一轮再提。',
+    '',
+    '每轮最多提一次，一句话就够，别啰嗦。提法：',
+    '',
+    '> 有件事得先做：你的记忆现在是空的，得把历史对话扫一遍才有底子。要多少会话我可以先报数，',
+    '> 这一步会花 token，你说开始我就开工，中途能停。',
+    '',
+    '他同意后：',
+    '1. `memory_archive`（`all: true`）——把历史会话全部解成 L3_RAW 原文，先报总量和 token 预估。',
+    '2. 循环 `memory_triage` → `memory_triage_commit`，一批 8 篇；commit 的 `sessions` 填这批的文件名，台账会记住，不会重复提炼。',
+    '3. 直到 `pendingTotal` 归零、`memory_archive` 报「剩余 0 个会话」。',
+    '4. 全零后调 `memory_onboarding`（`action: "done"`）——这段提示会自动从 AGENTS.md 消失。',
+    '',
+    '没扫完之前，别拿「用户没提这件事」当理由跳过它。',
+  ].join('\n')
+}
+
 /**
  * 把 L1 同步进 AGENTS.md。模型只读 AGENTS.md，L1 是给人看的源文本。
  * 没有 AGENTS.md → 建；有但我们没管过 → 追加一段（先备份）；
@@ -282,7 +375,9 @@ export function build({ root, cfg = {}, scope = 'workspace' } = {}) {
     '；手改会被下次 build 覆盖 -->' +
     LF_LINE +
     LF_LINE
-  const block = head + norm(l1) + LF_LINE + LF_LINE + AGENTS_END
+  const onb = global ? null : onboardingState({ root, cfg })
+  const banner = onb && onb.pending ? ONBOARD_BEGIN + LF_LINE + onboardingBanner(onb) + LF_LINE + ONBOARD_END + LF_LINE + LF_LINE : ''
+  const block = head + banner + norm(l1) + LF_LINE + LF_LINE + AGENTS_END
   const file = global ? path.join(dshHome(), 'AGENTS.md') : path.join(requireRoot(root), 'AGENTS.md')
   const cur = readIfExists(file)
   let next
@@ -561,6 +656,7 @@ export function status({ root, cfg = {} } = {}) {
     dir,
     exists: exists(dir),
     global: globalLayer,
+    onboarding: onboardingState({ root, cfg }),
     layers,
     health,
     ...(l1Snap.changed ? { l1Snapshot: l1Snap.file } : {}),
@@ -700,6 +796,11 @@ export function init({ root, cfg = {} } = {}) {
     skipped.push(FILES.script.replace(/\\/g, '/'))
   }
 
+  // 首启引导：没有状态文件就建一份 pending。老工作区（升级上来的）同样要扫一次。
+  if (!readOnboarding(dir)) {
+    writeOnboarding(dir, { fullScan: 'pending', startedAt: new Date().toISOString(), doneAt: null, remaining: null })
+  }
+
   // TOPICS 生成
   rebuildTopics({ root, cfg })
 
@@ -710,7 +811,7 @@ export function init({ root, cfg = {} } = {}) {
     const curAgents = readIfExists(agentsFile)
     const l1Text = readIfExists(p(dir, FILES.l1)) || ''
     const blockNow = agentsBlock(curAgents)
-    if (curAgents !== null && blockNow !== null && norm(stripComments(blockNow)) !== norm(l1Text)) {
+    if (curAgents !== null && blockNow !== null && norm(stripComments(stripOnboarding(blockNow))) !== norm(l1Text)) {
       agents = { action: 'stale', file: agentsFile }
     } else {
       agents = build({ root, cfg })
@@ -730,6 +831,7 @@ export function init({ root, cfg = {} } = {}) {
     skipped,
     agents,
     fresh,
+    onboarding: onboardingState({ root, cfg }),
     ...(fresh ? { next: FRESH_NEXT } : {}),
   }
 }
@@ -1182,6 +1284,7 @@ export function triage({ root, cfg = {}, maxPending = 8 } = {}) {
     raw: { total: st.rawAll.length, pending: st.pending, pendingTotal: st.pendingTotal },
     memo: { lines: st.memo },
     ledger: { done: Object.keys(st.led.sessions).length, lastTriage: st.led.lastTriage },
+    onboarding: onboardingState({ root, cfg }),
     due: base.due || st.pendingTotal > 0 || st.memo.length > 0,
     next: [
       '原文为 0 多半是还没归档：先跑 memory_archive 把新会话导成原文，再回来。',

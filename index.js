@@ -156,6 +156,11 @@ const initTool = defineTool({
       '',
       '问完再补一句：如果这个人以前用过别的 AI（有 AGENTS.md / CLAUDE.md / .cursorrules / NOTES.md），',
       '说一句「导入我原来的记忆」，就调 memory_import 读一遍，按同样的规则分拣进去，别让他重讲一遍。',
+      '',
+      '⛔ 还有一件必须做的事：首启全量扫描。不做的话记忆是空的，L2/L3 里没东西可查。',
+      '现在 AGENTS.md 顶上已经挂了一条强制提示，每轮都在，直到扫完为止——用户先聊别的也别理它，先把扫描的事说出来。',
+      '跟用户这样讲：「你的记忆现在是空的，我把历史对话全量扫一遍才有东西可用，这一步会花不少 token，大概 N 个会话、M 万字。」先报数，再等一句话确认（他明确拒绝就记下来，别硬来）。',
+      '同意了就：memory_archive({all:true}) → 循环 memory_triage → memory_triage_commit（sessions 填文件名，一批 8 篇）→ 全零后 memory_onboarding({action:"done"})。',
     )
     return out.join('\n')
   },
@@ -240,12 +245,14 @@ const triageTool = defineTool({
   description:
     '做梦第一步：备料。返回上次做梦时间、缓冲条目、L0 便利贴、手机随手记、以及「已归档但还没提炼过」的原文清单（这才是做梦的主要原料），外加一个 digest。归纳完调 memory_triage_commit 提交，digest 原样带回。',
   parameters: {
+    maxPending: { type: 'number', description: '一次列多少篇未提炼原文，默认 8，全量扫描时可以给 50。' },
     root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
   },
   async execute(args, exec) {
     const root = resolveRoot(args, exec)
     if (!root) return fail(NO_ROOT)
-    const r = mem.triage({ root })
+    const maxPending = Number(args.maxPending) > 0 ? Math.floor(Number(args.maxPending)) : 8
+    const r = mem.triage({ root, maxPending })
     const out = [
       `上次做梦：${r.lastAt ?? '从未'}` + (r.daysAgo !== null ? `（${r.daysAgo} 天前）` : ''),
       `缓冲 digest：${r.buffer.digest}`,
@@ -267,6 +274,10 @@ const triageTool = defineTool({
       r.memo.lines.length ? r.memo.lines.map((l) => `  ${l}`).join('\n') : '  （空）',
       '',
       `台账：已提炼 ${r.ledger.done} 个会话` + (r.ledger.lastTriage ? `，上次 ${String(r.ledger.lastTriage).slice(0, 10)}` : ''),
+      '',
+      r.onboarding && r.onboarding.pending
+        ? `⛔ 首启未完成：历史对话还没全量扫过（${r.onboarding.remaining != null ? `还剩 ${r.onboarding.remaining} 个会话没扫` : '先跑 memory_archive'}）。扫完再调 memory_onboarding({action:"done"})。`
+        : '首启扫描：已完成。',
       '',
       '接下来：',
       ...r.next.map((n) => `- ${n}`),
@@ -344,9 +355,79 @@ const triageCommitTool = defineTool({
     out.push(`归档：${r.archived.length ? r.archived.map((a) => a.split(/[\\/]/).slice(-2).join('/')).join('、') : '无（缓冲本来就空）'}`)
     if (r.triaged) out.push(`台账：${r.triaged} 个原文标记为已提炼`)
     out.push(`下次做梦：${r.nextDream} 之后，或缓冲满 20 条时`)
+    const donePending = mem.triageState({ root, maxPending: 1 }).pendingTotal
+    const sd = dshSessionsDir()
+    const doneRemain = sd ? archive.scanState({ root, sessionsDir: sd }).remaining : null
+    if (donePending === 0 && (doneRemain === null || doneRemain === 0)) {
+      if (mem.onboardingState({ root }).pending) {
+        mem.completeOnboarding({ root })
+        out.push('', '✅ 首启全量扫描已完成，AGENTS.md 顶上的强制提示已经摘掉。')
+      }
+    } else {
+      out.push(
+        '',
+        `首启进度：还有 ${donePending} 篇原文没提炼${doneRemain != null ? `，${doneRemain} 个会话还没扫` : ''}。扫完了再调 memory_onboarding({action:"done"})。`,
+      )
+    }
     return out.join('\n')
   },
 })
+
+const onboardingTool = defineTool({
+  name: 'memory_onboarding',
+  description:
+    '首启引导的开关。全量扫描没做完时，AGENTS.md 顶上会有一条强制提示，每轮都在，优先级高于用户当下让你做的事。status 看还剩多少，done 在台账全零后摘掉提示，reset 重新打开（用户想重扫时）。',
+  parameters: {
+    action: { type: 'string', description: 'status（默认）| done | reset' },
+    root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
+  },
+  async execute(args, exec) {
+    const root = resolveRoot(args, exec)
+    if (!root) return fail(NO_ROOT)
+    const action = String((args && args.action) || 'status').trim().toLowerCase()
+
+    if (action === 'reset') {
+      mem.markOnboarding({ root, patch: { fullScan: 'pending', doneAt: null, remaining: null } })
+      mem.build({ root })
+      return '已重新打开首启引导：AGENTS.md 顶上又有强制提示了。重扫完再调 memory_onboarding({action:"done"})。'
+    }
+
+    const st = mem.onboardingState({ root })
+    const pendingTotal = mem.triageState({ root, maxPending: 1 }).pendingTotal
+    const sd = dshSessionsDir()
+    const sc = sd ? archive.scanState({ root, sessionsDir: sd }) : { total: 0, remaining: 0, ledger: 0 }
+    const isDone = !st.pending
+
+    if (action === 'done') {
+      if (isDone) return '首启引导已经关掉了，不用再关一次。'
+      if (pendingTotal > 0 || sc.remaining > 0) {
+        return [
+          '还不能收尾，先把这些做完：',
+          `  未提炼原文：${pendingTotal} 篇（memory_triage → memory_triage_commit，一批 8 篇）`,
+          `  未扫描会话：${sc.remaining} 个（共 ${sc.total} 个，调 memory_archive 带 all:true 继续扫）`,
+          '全零之后再来一次 memory_onboarding({action:"done"})，提示就摘掉了。',
+        ].join(String.fromCharCode(10))
+      }
+      mem.completeOnboarding({ root })
+      return '✅ 首启引导完成，AGENTS.md 顶上的强制提示已经摘掉。之后按正常的作息做梦就行。'
+    }
+
+    const out = [
+      isDone ? '首启引导：已完成（提示已摘掉）。' : '首启引导：未完成，AGENTS.md 顶上正挂着强制提示。',
+      `未扫描会话：${sc.remaining} / ${sc.total} 个`,
+      `未提炼原文：${pendingTotal} 篇`,
+    ]
+    if (!isDone) {
+      out.push(
+        '',
+        '推进顺序：memory_archive({all:true}) → 循环 memory_triage（可给 maxPending:50）→ memory_triage_commit（sessions 填文件名）→ 全零后 memory_onboarding({action:"done"})。',
+      )
+      if (sc.total > 0) out.push(`量级参考：${sc.total} 个会话解成原文大约 ${Math.round(sc.total * 67)} KB，模型读一遍是几十万 token 级，先跟用户说清楚再开工。`)
+    }
+    return out.join(String.fromCharCode(10))
+  },
+})
+
 
 // ── 导入 ────────────────────────────────────────────────────────────
 
@@ -487,6 +568,14 @@ const archiveTool = defineTool({
       type: 'string',
       description: 'DSH 会话目录。一般不用传，自动用 $DSH_HOME/sessions 或 ~/.dsh/sessions。',
     },
+    all: {
+      type: 'boolean',
+      description: '首启全量扫描用：一次最多扫 1000 个会话（默认 200）。反复调到「还没扫过」归零为止。',
+    },
+    maxSessions: {
+      type: 'number',
+      description: '这轮最多处理多少个会话，默认 200，上限 2000。',
+    },
     root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
   },
   async execute(args, exec) {
@@ -501,10 +590,16 @@ const archiveTool = defineTool({
       sessionsDir = base.replace(/[\/]+$/, '') + '/sessions'
     }
 
-    const r = archive.archiveSessions({ root, sessionsDir })
+    const cap = Math.min(2000, Math.max(1, Number(args.maxSessions) > 0
+      ? Math.floor(Number(args.maxSessions))
+      : args.all
+        ? 1000
+        : 200))
+    const r = archive.archiveSessions({ root, sessionsDir, maxSessions: cap })
     const rawDir = [root.replace(/[\/]+$/, ''), 'memory', 'L3_RAW'].join(String.fromCharCode(47))
     const out = [
-      `扫描 ${r.total} 个会话文件，新归档 ${r.files.length} 个，跳过 ${r.skipped} 个（已导过）。`,
+      `扫描 ${r.total} 个会话文件，这轮处理 ${r.files.length + r.skipped} 个，新归档 ${r.files.length} 个。`,
+      `还没扫过的会话：${r.remaining} 个${r.remaining > 0 ? '（继续调 memory_archive 把剩下的扫完）' : '（全部扫完）'}`,
       `原文目录：${rawDir}`,
       `台账里共 ${r.ledger} 个会话。`,
     ]
@@ -546,7 +641,12 @@ function archiveAllWorkspaces(ctx) {
   let n = 0
   for (const root of dirs) {
     try {
-      const r = archive.archiveSessions({ root, sessionsDir })
+      const cap = Math.min(2000, Math.max(1, Number(args.maxSessions) > 0
+      ? Math.floor(Number(args.maxSessions))
+      : args.all
+        ? 1000
+        : 200))
+    const r = archive.archiveSessions({ root, sessionsDir, maxSessions: cap })
       n += r.files.length
     } catch {
       /* 单个工作区失败不影响别的 */
@@ -568,7 +668,7 @@ export function apply(ctx, config = {}) {
     })
   }
 
-  const tools = [statusTool, initTool, buildTool, appendTool, recallTool, triageTool, triageCommitTool, archiveTool, importTool, restoreTool]
+  const tools = [statusTool, initTool, buildTool, appendTool, recallTool, triageTool, triageCommitTool, onboardingTool, archiveTool, importTool, restoreTool]
   for (const tool of tools) {
     ctx.effect(() => ctx.tools.register(tool))
   }

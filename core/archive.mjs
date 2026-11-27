@@ -208,28 +208,42 @@ export function archiveSessions({ root, sessionsDir, maxSessions = 200 }) {
   const rawDir = path.join(memDir, 'L3_RAW')
   fs.mkdirSync(rawDir, { recursive: true })
   const led = loadLedger(memDir)
-  const all = listSessionFiles(sessionsDir)
+  const all = listSessionFiles(sessionsDir) // 已按 mtime 倒序
   const changed = []
+  const nowIso = new Date().toISOString()
   let skipped = 0
+  let processed = 0
 
-  for (const item of all.slice(0, maxSessions)) {
+  for (const item of all) {
+    if (processed >= maxSessions) break
+    const prev0 = led.sessions[item.dirId] || {}
+    // 处理过、文件也没再长 → 跳过，不读盘。这是「全量扫描」能推进的关键：
+    // 否则每次都被同一批最新会话占满名额，老会话永远排不上（旧版真 bug）。
+    if (prev0.archivedAt && item.mtime && item.mtime <= Date.parse(prev0.archivedAt)) {
+      skipped++
+      continue
+    }
+    processed++
     let raw
     try {
       raw = readSessionRaw(item.file)
     } catch {
       skipped++
+      led.sessions[item.dirId] = { ...prev0, archivedAt: nowIso, skipped: 'unreadable' }
       continue
     }
     if (!raw.includes('"user/message"')) {
       skipped++ // 没有真人发言的会话不归档
+      led.sessions[item.dirId] = { ...prev0, archivedAt: nowIso, skipped: 'no-user-message' }
       continue
     }
     const meta = sessionMeta(raw, item.dirId)
-    const prev = led.sessions[meta.sid] || {}
+    const prev = led.sessions[meta.sid] || prev0
     const afterSeq = Number(prev.lastSeq) || 0
     const { blocks, maxSeq, lastTime } = extractBlocks(raw, afterSeq)
     if (!blocks.length) {
       skipped++
+      led.sessions[meta.sid] = { ...prev, lastSeq: maxSeq, lastTime, archivedAt: nowIso, skipped: 'no-new-blocks' }
       continue
     }
     const day = new Date(meta.created || Date.now()).toISOString().slice(0, 10)
@@ -245,14 +259,30 @@ export function archiveSessions({ root, sessionsDir, maxSessions = 200 }) {
       ...prev,
       lastSeq: maxSeq,
       lastTime,
-      archivedAt: new Date().toISOString(),
+      archivedAt: nowIso,
       file: rel,
       title: meta.title,
     }
     changed.push({ sessionId: meta.sid, file: rel, blocks: blocks.length, isNew, title: meta.title })
   }
   saveLedger(memDir, led)
-  return { files: changed, skipped, total: all.length, ledger: Object.keys(led.sessions).length }
+  // remaining：还没进过台账的会话数。0 才算「全量扫描」扫完
+  const remaining = all.filter((it) => {
+    const e = led.sessions[it.dirId]
+    return !(e && e.archivedAt)
+  }).length
+  return { files: changed, skipped, total: all.length, ledger: Object.keys(led.sessions).length, remaining }
+}
+
+/** 只数还剩多少会话没扫（读目录 + 台账，不解压，给首启引导核对用） */
+export function scanState({ root, sessionsDir }) {
+  const led = loadLedger(path.join(root, 'memory'))
+  const all = listSessionFiles(sessionsDir)
+  const remaining = all.filter((it) => {
+    const e = led.sessions[it.dirId]
+    return !(e && e.archivedAt)
+  }).length
+  return { total: all.length, remaining, ledger: Object.keys(led.sessions).length }
 }
 
 /** 扫 sessions 根目录，返回所有会话文件 */
@@ -281,8 +311,16 @@ export function listSessionFiles(sessionsDir) {
         continue
       }
       const f = files.find((n) => n.endsWith('.jsonl.zstd') || n.endsWith('.jsonl'))
-      if (f) out.push({ file: path.join(dir, f), dirId: id.name, workspace: ws.name })
+      if (!f) continue
+      const full = path.join(dir, f)
+      let mtime = 0
+      try {
+        mtime = fs.statSync(full).mtimeMs
+      } catch {}
+      out.push({ file: full, dirId: id.name, workspace: ws.name, mtime })
     }
   }
+  // 新的在前：这样会话数超过 maxSessions 时，先扫最近聊的，老的一次次往里推也不会被堵死
+  out.sort((a, b) => (b.mtime || 0) - (a.mtime || 0))
   return out
 }
