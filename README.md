@@ -222,6 +222,32 @@ node memory/scripts/mem.mjs commit  --root . --digest <dream 给的> --note "结
 
 要哪个就说一声，不要就当没有——随时都能加。
 
+### 定时导出不会弹窗
+
+`memory_onboarding({action:"setup"})` 会在 `memory/scripts/` 里生成三个文件，其中 `tick.vbs` 是给计划任务用的：它用 `wscript` 以**隐藏窗口**方式跑 `tick.cmd`（窗口样式 `0`），既不弹命令提示符，也不抢你当前窗口的焦点——这跟你手动双击 `tick.cmd` 的效果不一样。
+
+挂上去（4 小时一次，自己改间隔）：
+
+```
+schtasks /create /tn dsh-mem5-export /sc hourly /mo 4 ^
+  /tr "wscript.exe \"C:\你\的工作区\memory\scripts\tick.vbs\""
+```
+
+卸载：`schtasks /delete /tn dsh-mem5-export /f`。
+
+两个细节：
+
+- 脚本会自动选运行时：机器上有 `node` 就用 `node`，没有就用 DeepSeek Harness 本体加 `ELECTRON_RUN_AS_NODE=1`（行为等同于 node），所以装了 DSH 就能跑。
+- 计划任务不继承你当前的环境变量，所以 `DSH_HOME` 不是默认的 `~/.dsh` 时，生成时会把它的值写死进脚本。
+
+手动试一次（不建任务）：
+
+```
+wscript //nologo "C:\你\的工作区\memory\scripts\tick.vbs"
+```
+
+跑完看 `memory/scripts/tick.log`，不该有任何窗口闪出来。
+
 ## 它做不到的事
 
 这段建议先看，再决定装不装。
