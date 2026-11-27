@@ -293,6 +293,94 @@ window.__ModuleLoader__.load({
       '- 不跨机器同步',
     ].join(String.fromCharCode(10))
 
+    // ── 打包带走：纯前端拼一个自解释的 Markdown，任何大模型/别的记忆插件都能照着恢复 ──
+    const PACK_GUIDE = [
+      '这套东西就是几个纯文本文件：没有数据库、没有索引、不联网。',
+      '这份包自解释：任何大模型、任何记忆插件都能照着恢复，不依赖生成它的插件。',
+      '',
+      '## 恢复步骤',
+      '1. 建目录：每段前面有一行 `<!-- file: 路径 -->`，按那个路径把内容写回工作区的 `memory/`。',
+      '2. 原样写回：不要改写、不要摘要、不要「优化」措辞。L1 是每轮都进上下文的那份，一个字都算钱。',
+      '3. 让 AI 按这四条用（可直接粘给它）：',
+      '   - 每轮先读 `L1_CORE_MEMORY.md`，那是常驻规矩。',
+      '   - 问设备、地址、路径、旧决定 → 先查 `L2_KNOWLEDGE.md`；查不到就说不知道，别编。',
+      '   - 问历史、为什么这么做、踩过什么坑 → 搜 `L3_ARCHIVE_MEMORY.md`。',
+      '   - 问最近两周的琐事 → 看 `L0_RECENT.md`。',
+      '4. 目录名不叫 `memory` 也行：换个路径后告诉 AI 哪份是 L1，其余按名字对。',
+      '',
+      '## 换到别的记忆系统怎么映射',
+      '| 这里 | 一般是 | 怎么办 |',
+      '| --- | --- | --- |',
+      '| L1_CORE_MEMORY.md | 系统提示 / 人设 / 常驻记忆 | 整段抄进去，守住字节预算 |',
+      '| L2 / L3 | 长期记忆库 / 知识库 | 整篇导入，或按小节切块 |',
+      '| L0_RECENT.md | 短期记忆 / 工作记忆 | 只留最近两周 |',
+      '| L3_RAW/ | 会话记录 | 可选，别整批塞进上下文 |',
+      '| recall_map.json | 同义词表 / 别名表 | 有就用；没有就靠全文搜索 |',
+      '',
+      '新插件若只吃数据库或向量索引：L1 抄进常驻提示，L2/L3 当资料库挂上，L0 当最近上下文。',
+    ].join(String.fromCharCode(10));
+
+    function packDoc(rows, extras) {
+      const LF = String.fromCharCode(10);
+      const now = new Date();
+      const pad = (n) => (n < 10 ? '0' + n : String(n));
+      const stamp = now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) + '-' + pad(now.getHours()) + pad(now.getMinutes());
+      const items = [];
+      for (const r of rows) {
+        if (!r || r.missing || typeof r.text !== 'string') continue;
+        items.push({ path: r.file, why: r.title + '：' + r.hint, text: r.text, bytes: r.bytes || r.text.length });
+      }
+      for (const e of extras || []) {
+        if (!e || e.missing || typeof e.text !== 'string') continue;
+        items.push({ path: e.file, why: e.why, text: e.text, bytes: e.text.length });
+      }
+      const out = [];
+      out.push('# 记忆包', '');
+      out.push('- 导出时间：' + now.toISOString());
+      out.push('- 文件数：' + items.length + ' 个（来自面板；不含 L3_RAW 会话原文）');
+      out.push('');
+      out.push('## 这是什么', '');
+      out.push(PACK_GUIDE);
+      out.push('');
+      out.push('## 文件清单', '');
+      out.push('| 路径 | 字节 | 用途 |');
+      out.push('| --- | --- | --- |');
+      for (const it of items) out.push('| `' + it.path + '` | ' + it.bytes + ' | ' + it.why + ' |');
+      out.push('');
+      out.push('## 内容', '');
+      for (const it of items) {
+        out.push('<!-- file: ' + it.path + ' -->');
+        out.push('');
+        out.push('````text');
+        out.push(String(it.text).replace(/\s+$/, ''));
+        out.push('````');
+        out.push('');
+      }
+      return { name: 'memory-pack-' + stamp + '.md', text: out.join(LF), count: items.length };
+    }
+
+    function saveText(name, text) {
+      try {
+        const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+          try {
+            URL.revokeObjectURL(url);
+            a.remove();
+          } catch (e) { /* 忽略 */ }
+        }, 0);
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
     function Panel(props) {
       const [rows, setRows] = React.useState([]);
       const [note, setNote] = React.useState('读取中…');
@@ -300,6 +388,8 @@ window.__ModuleLoader__.load({
       const [active, setActive] = React.useState('l1');
       const [onb, setOnb] = React.useState(null);
       const [manual, setManual] = React.useState(false);
+      const [extras, setExtras] = React.useState([]);
+      const [packNote, setPackNote] = React.useState('');
 
       React.useEffect(() => {
         let alive = true;
@@ -319,11 +409,17 @@ window.__ModuleLoader__.load({
           readOne(wf, sid, 'memory/temp_new_memory.log'),
           readOne(wf, sid, 'memory/.last-dream'),
           readOne(wf, sid, 'memory/.onboarding.json'),
+          readOne(wf, sid, 'memory/recall_map.json'),
+          readOne(wf, sid, 'memory/TOPICS.md'),
         ])
-          .then(([layerRows, buf, dream, onbFile]) => {
+          .then(([layerRows, buf, dream, onbFile, recallFile, topicsFile]) => {
             if (!alive) return;
             setRows(layerRows);
             setNote('');
+            setExtras([
+              { file: 'memory/recall_map.json', why: '同义词钩子：一组词互为别名', text: recallFile.text, missing: recallFile.missing },
+              { file: 'memory/TOPICS.md', why: '主题索引', text: topicsFile.text, missing: topicsFile.missing },
+            ]);
             const bufLines = (buf.text || '').split(/\r?\n/).filter((x) => x.trim()).length;
             const last = (dream.text || '').trim();
             setTips({ buffer: buf.missing ? null : bufLines, dreamDays: last ? daysSince(last) : null });
@@ -397,10 +493,32 @@ window.__ModuleLoader__.load({
         h(
           'span',
           {
+            onClick: () => {
+              const doc = packDoc(rows, extras);
+              if (!doc.count) {
+                setPackNote('没有可打包的内容');
+                return;
+              }
+              const okSave = saveText(doc.name, doc.text);
+              setPackNote(okSave ? '已导出 ' + doc.count + ' 个文件' : '浏览器拦下了下载');
+            },
+            title: '把记忆打包成一个 Markdown，带说明书，任何 AI 都能照着恢复',
+            style: {
+              marginLeft: alert || softHint ? 8 : 'auto', cursor: 'pointer', fontSize: 11.5,
+              padding: '4px 11px', borderRadius: 999,
+              color: C.fg2, background: mix(C.fg3, 10), border: '1px solid ' + C.line,
+              transition: 'background .15s ease',
+            },
+          },
+          packNote || '打包',
+        ),
+        h(
+          'span',
+          {
             onClick: () => setManual((v) => !v),
             title: '用法速查',
             style: {
-              marginLeft: alert ? 8 : 'auto', cursor: 'pointer', fontSize: 11.5,
+              marginLeft: 8, cursor: 'pointer', fontSize: 11.5,
               padding: '4px 11px', borderRadius: 999,
               color: manual ? C.bg : C.fg2,
               background: manual ? C.brand : mix(C.fg3, 10),
@@ -618,6 +736,8 @@ window.__ModuleLoader__.load({
 
     return {
       name: 'dsh-memora',
+      // 调试用：预览/自测可以直接调它验证打包格式，运行时没人用
+      __pack: packDoc,
       // remote 必须声明在模块级 inject 里，而且要字段级：只写 'remote' 不够，
       // 不写 'remote.workspaceFiles' 会在取属性时抛 without inject。
       inject: ['slots', 'remote', 'remote.workspaceFiles'],

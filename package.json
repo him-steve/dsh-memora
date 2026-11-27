@@ -1,6 +1,9 @@
 {
   "name": "dsh-memora",
   "version": "0.1.0",
+  "scripts": {
+    "make-plain": "node tools/make-plain.mjs"
+  },
   "description": "分层记忆：L1 常驻、L2 按需、L3 归档、原文兜底。文件是本体，插件只是壳。",
   "type": "module",
   "license": "MIT",
@@ -25,6 +28,7 @@
     "client.js",
     "cordis.patch.yml",
     "templates",
+    "plain",
     "locale",
     "docs",
     "icon.svg",

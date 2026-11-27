@@ -605,6 +605,33 @@ const onboardingTool = defineTool({
 })
 
 
+// ── 打包带走 ────────────────────────────────────────────────────────
+
+const exportTool = defineTool({
+  name: 'memory_export',
+  description:
+    '把整套记忆打包成**一个** Markdown 文件（memory_backups/memora-pack-<时间>.md），里面按 `<!-- file: 路径 -->` 分段，开头附恢复说明书。用途：换机器、备份、分享。目录被搬走、插件按路径找不到 memory/ 时，把这个包丢给任何 AI，它照着说明书就能把文件放回去。默认不带 L3_RAW 原文（太大），要带就 withRaw:true。',
+  parameters: {
+    root: { type: 'string', description: '工作区绝对路径，会话里可省略。' },
+    withRaw: {
+      type: 'boolean',
+      description: '把 L3_RAW/ 里的对话原文也塞进包里。文件会大很多（几百 MB 级别也可能），默认 false。',
+    },
+  },
+  async execute(args, exec) {
+    const root = resolveRoot(args, exec)
+    if (!root) return fail(NO_ROOT)
+    const r = mem.exportPack({ root, withRaw: args && args.withRaw === true })
+    return [
+      '打好包了：' + r.file,
+      r.files + ' 个文件，' + Math.round(r.bytes / 1024) + ' KB' + (r.withRaw ? '（含 L3_RAW 原文）' : '（不含 L3_RAW 原文）'),
+      '',
+      '这个文件自带走说明：换机器时把它丢给 AI，说「按包里的说明书恢复」就能放回去，不依赖插件在不在。',
+      r.withRaw ? '' : '要连对话原文一起带走：memory_export({ withRaw: true })——会大很多，先看用户要不要。',
+    ].join(String.fromCharCode(10))
+  },
+})
+
 // ── 导入 ────────────────────────────────────────────────────────────
 
 const importTool = defineTool({
@@ -850,7 +877,7 @@ export function apply(ctx, config = {}) {
     })
   }
 
-  const tools = [statusTool, initTool, buildTool, appendTool, recallTool, triageTool, triageCommitTool, onboardingTool, archiveTool, importTool, restoreTool]
+  const tools = [statusTool, initTool, buildTool, appendTool, recallTool, triageTool, triageCommitTool, onboardingTool, archiveTool, exportTool, importTool, restoreTool]
   for (const tool of tools) {
     ctx.effect(() => ctx.tools.register(tool))
   }

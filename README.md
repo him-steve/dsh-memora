@@ -69,6 +69,19 @@
 - 两个 `AGENTS.md` 都会被 DSH 注入，全局的在前、当前工作区的在后。真冲突了，更具体的那份（工作区）说了算，这是 DSH 自己的优先级规则。
 - 改全局 L1 一样要同步：改完跑 `memory_build --scope global`。`memory_status` 会告诉你全局层建没建、跟 `AGENTS.md` 对不对得上（`synced: false` 就是没同步）。
 
+## 两个版本：插件版 与 文件版
+
+同一套记忆，两种用法，内容同源：
+
+| | 插件版（本仓库主体） | 文件版（`plain/`） |
+|---|---|---|
+| 怎么装 | 装插件 | 把 `plain/` 里的 `memory/` 与 `AGENTS.md` 拷进工作区 |
+| 要什么环境 | DSH | 任何能读写文件的 AI（DSH、Claude、ChatGPT 项目、Cursor、Cline） |
+| 会自己做的事 | 会话日志自动导原文、面板、到点提醒整理、快照、自检、定时导出 | 没有，全按规矩手动做 |
+| 记忆本身 | 一样的几个 Markdown 文件 | 一样 |
+
+文件版是给「不想装插件」和「不用 DSH」的人准备的：`plain/README.md` 就是装法说明，`plain/memory/L1_CORE_MEMORY.md` 是规矩本体。它就是插件导出的记忆包去掉代码之后的样子——两边的 L2/L3/L0 模板由 `tools/make-plain.mjs` 从同一份 `templates/` 生成，不会漂。
+
 ## 装
 
 三种装法，任挑一个。注意 `plugin_manager` 是 AI 的工具名、`dsh plugin` 是终端命令，别混。

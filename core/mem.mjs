@@ -565,6 +565,105 @@ export function backup({ root, cfg = {} } = {}) {
   return { dir: sl(dest), files, bytes }
 }
 
+/**
+ * 打包带走：把 memory/ 摊成**一个** Markdown 文件，末尾附恢复说明书。
+ * 为什么要说明书：插件靠路径找 memory/，路径一变就看不见。这时只要有人把这个包丢给 AI，
+ * 它照着说明书就能把文件放回去——不依赖插件在不在。
+ * withRaw 默认 false：L3_RAW 是原文，动辄几十 MB，要不要带得用户自己说。
+ */
+export function exportPack({ root, cfg = {}, withRaw = false } = {}) {
+  const LF = String.fromCharCode(10)
+  const dir = memDir(root, cfg)
+  if (!exists(dir)) throw new MemError('NO_MEM', '还没有 memory 目录，先 memory_init。')
+  const iso = new Date().toISOString()
+  const stamp = iso.slice(0, 10) + '-' + iso.slice(11, 16).replace(/:/g, '')
+  const sl = (x) => String(x).split(path.sep).join('/')
+
+  const wanted = [
+    [FILES.l1, '常驻规矩，每轮都读。最要紧的一份'],
+    [FILES.l2, '热知识：设备、地址、路径、项目状态'],
+    [FILES.l3, '归档：决策、理由、踩过的坑'],
+    [FILES.l0, '便利贴：最近两周的琐事'],
+    [FILES.recallMap, '同义词钩子：一组词互为别名'],
+    [FILES.topics, '主题索引'],
+    [FILES.buffer, '没整理的缓冲'],
+  ]
+  const chunks = []
+  const list = []
+  for (const [name, why] of wanted) {
+    const text = readIfExists(p(dir, name))
+    if (text === null) continue
+    list.push({ path: 'memory/' + name, bytes: byteLen(text), why })
+    chunks.push({ path: 'memory/' + name, text })
+  }
+  if (withRaw) {
+    let raws = []
+    try {
+      raws = fs.readdirSync(p(dir, DIRS.raw)).filter((f) => /\.(md|txt)$/i.test(f)).sort()
+    } catch {
+      raws = []
+    }
+    for (const f of raws) {
+      const text = readIfExists(path.join(p(dir, DIRS.raw), f))
+      if (text === null) continue
+      list.push({ path: 'memory/' + DIRS.raw + '/' + f, bytes: byteLen(text), why: '对话原文' })
+      chunks.push({ path: 'memory/' + DIRS.raw + '/' + f, text })
+    }
+  }
+
+  const out = []
+  out.push('# dsh-memora 记忆包', '')
+  out.push('- 生成时间：' + iso)
+  out.push('- 工作区：' + sl(requireRoot(root)))
+  out.push('- 文件数：' + list.length + ' 个（原文' + (withRaw ? '已包含' : '未包含') + '）')
+  out.push('')
+  out.push('## 这是什么', '')
+  out.push('一套分层长期记忆，就是几个纯文本文件。没有数据库、没有索引、没有外部服务、不联网。')
+  out.push('这份包自解释：**任何大模型、任何记忆插件都能照着恢复**，不依赖生成它的插件，也不依赖 DSH。')
+  out.push('')
+  out.push('## 恢复步骤（任何 AI 都能照着做）', '')
+  out.push('1. 建目录：每段前面有一行 `<!-- file: 相对路径 -->`，按那个路径把内容写回工作区里的 `memory/`。')
+  out.push('2. 原样写回：不要改写、不要摘要、不要「优化」措辞。L1 是每轮都进上下文的那份，一个字都算钱。')
+  out.push('3. 让 AI 按这四条用（可以直接粘给它）：')
+  out.push('   - 每轮先读 `L1_CORE_MEMORY.md`，那是常驻规矩。')
+  out.push('   - 问设备、地址、路径、旧决定 → 先查 `L2_KNOWLEDGE.md`；查不到就说不知道，别编。')
+  out.push('   - 问历史、为什么这么做、踩过什么坑 → 搜 `L3_ARCHIVE_MEMORY.md`。')
+  out.push('   - 问最近两周的琐事 → 看 `L0_RECENT.md`。')
+  out.push('4. 目录名不叫 `memory`、或不在根目录也行：换成新路径后，告诉 AI 哪份是 L1 即可，其余按名字对。')
+  out.push('')
+  out.push('## 换到别的记忆系统怎么映射', '')
+  out.push('| 这里 | 一般是 | 怎么办 |')
+  out.push('| --- | --- | --- |')
+  out.push('| L1_CORE_MEMORY.md | 系统提示 / 人设 / 常驻记忆 | 整段抄进去，守住字节预算 |')
+  out.push('| L2 / L3 | 长期记忆库 / 知识库 | 整篇导入，或按小节切块 |')
+  out.push('| L0_RECENT.md | 短期记忆 / 工作记忆 | 只留最近两周 |')
+  out.push('| L3_RAW/ | 会话记录 | 可选，别整批塞进上下文 |')
+  out.push('| recall_map.json | 同义词表 / 别名表 | 有就用；没有就靠全文搜索 |')
+  out.push('')
+  out.push('要是新插件只吃数据库或向量索引：L1 抄进它的常驻提示，L2/L3 当资料库挂上，L0 当最近上下文，效果差别不大。')
+  out.push('')
+  out.push('## 文件清单', '')
+  out.push('| 路径 | 字节 | 用途 |')
+  out.push('| --- | --- | --- |')
+  for (const it of list) out.push('| `' + it.path + '` | ' + it.bytes + ' | ' + it.why + ' |')
+  out.push('')
+  out.push('## 内容', '')
+  for (const c of chunks) {
+    out.push('<!-- file: ' + c.path + ' -->')
+    out.push('')
+    out.push('````text')
+    out.push(String(c.text).replace(/\s+$/, ''))
+    out.push('````')
+    out.push('')
+  }
+
+  const body = out.join(LF)
+  const dest = path.join(path.dirname(dir), 'memory_backups', 'memora-pack-' + stamp + '.md')
+  fs.mkdirSync(path.dirname(dest), { recursive: true })
+  fs.writeFileSync(dest, body, 'utf8')
+  return { file: sl(dest), bytes: byteLen(body), files: list.length, withRaw: !!withRaw, manifest: list }
+}
+
 /** 只读自检：一条命令出全部 PASS/FAIL */
 export function doctor({ root, cfg = {} } = {}) {
   const dir = memDir(root, cfg)
